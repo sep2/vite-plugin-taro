@@ -356,7 +356,72 @@ test('forwards live imports in a real Rolldown graph with the same values as nat
     }
 })
 
+test('matches Babel namespace setter and export timing, including aliases around executable statements', () => {
+    const source = `
+        export { ns as preceding };
+        import * as ns from 'dep';
+        export { ns as first };
+        const saved = ns;
+        export { saved, ns as second, ns as "third-alias" };
+    `
+    const dependency = { value: 1 }
+    function trace([, declare]: Registration) {
+        // Capture the public declaration and each publication across setter and execution boundaries.
+        const calls: unknown[] = []
+        const declaration = declare((name, value) => calls.push([name, value]), {
+            import: async () => dependency,
+            meta: { url: 'entry' }
+        })
+        const setter = declaration.setters?.[0]
+        assert.ok(setter)
+        setter(dependency)
+        calls.push('execute')
+        declaration.execute()
+        calls.push('update')
+        setter(dependency)
+        return { keys: Object.keys(declaration).sort(), calls }
+    }
+    const babel = trace(evaluateSystemRegistration(compileWithBabel(source)))
+    assert.deepEqual(babel.calls, [
+        'execute',
+        ['first', dependency],
+        ['saved', dependency],
+        ['second', dependency],
+        ['third-alias', dependency],
+        'update'
+    ])
+    assert.deepEqual(trace(evaluateCommonJsRegistration(compile(source).code)), babel)
+})
+
 for (const mode of ['sync', 'async'] as const) {
+    for (const [compiler, register] of [
+        ['VPT', (source: string) => evaluateCommonJsRegistration(compile(source).code)],
+        ['Babel', (source: string) => evaluateSystemRegistration(compileWithBabel(source))]
+    ] as const) {
+        test(`${compiler} reads a cyclic namespace before and after its setter runs (${mode})`, async () => {
+            const prefix = `namespace-cycle/${compiler}/${mode}/`
+            const provider = `${prefix}provider`
+            const consumer = `${prefix}consumer`
+            const load = installRegistrations(
+                new Map([
+                    [provider, register(`import "${consumer}"; const n = 1; export { n };`)],
+                    [
+                        consumer,
+                        register(
+                            `import * as ns from "${provider}"; const captured = ns; function read() { return ns; } export { captured, read };`
+                        )
+                    ]
+                ]),
+                mode
+            )
+            const namespace = await load(provider)
+            const view = await load(consumer)
+            assert.ok(Object.hasOwn(view, 'captured'))
+            assert.equal(view.captured, undefined)
+            assert.equal(requireFunction(view.read)(), namespace)
+        })
+    }
+
     test(`links forwarded imports in a cycle before execute and propagates updates (${mode})`, async () => {
         const prefix = `forward-cycle/${mode}/`
         const loader = installCapsuleGraph(
@@ -1347,6 +1412,17 @@ async function instantiate(
     )
     await declaration.execute()
     return { beforeExecute, namespace, publications }
+}
+
+/** Use the same runtime and loading mode for registrations emitted by either compiler. */
+function installRegistrations(registrations: ReadonlyMap<string, Registration>, mode: 'sync' | 'async') {
+    const loader: System.Loader = capsuleSystem
+    loader.instantiate = (id) => {
+        const registration = registrations.get(id)
+        assert.ok(registration, id)
+        return registration
+    }
+    return (id: string) => (mode === 'sync' ? loader.importSync(id) : loader.import(id))
 }
 
 /** Load final chunks through the actual Mini Program linker with registry IDs isolated to one graph. */
