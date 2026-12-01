@@ -773,8 +773,8 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
 }, async (context) => {
     const nextScanStarted = Promise.withResolvers<void>()
     const resumeScan = Promise.withResolvers<void>()
-    const firstMarker = 'first styled edit'
-    const secondMarker = 'second styled edit'
+    const firstMarker = 'styled generation 1'
+    const secondMarker = 'styled generation 2'
     const renderStyledPage = (marker: string) => `import './index.css'\n${renderPage(marker)}`
     const pauseNextScan: Plugin = {
         name: 'test:pause-page-scan',
@@ -792,7 +792,7 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
         'memory',
         undefined,
         {
-            'src/pages/home/index.tsx': renderStyledPage('styled baseline'),
+            'src/pages/home/index.tsx': renderStyledPage('styled generation 0'),
             'src/pages/home/index.css': '.page-local { padding: 8px; }'
         },
         undefined,
@@ -808,9 +808,9 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
     context.mock.timers.enable({ apis: ['setInterval'] })
     const schedule = context.mock.method(asyncScheduler, 'schedule')
     try {
-        await publishSourceGeneration(fixture.pagePath, renderStyledPage(firstMarker))
+        await writeFile(fixture.pagePath, renderStyledPage(firstMarker), { flag: 'r+' })
         await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
-        await publishSourceGeneration(fixture.pagePath, renderStyledPage(secondMarker))
+        await writeFile(fixture.pagePath, renderStyledPage(secondMarker), { flag: 'r+' })
         await nextScanStarted.promise
         context.mock.timers.runAll()
         resumeScan.resolve()
@@ -1322,14 +1322,20 @@ test('preserves live files and directory identities across patches and recovery 
 })
 
 test('rotates build identity on a current rebuild report and rejects delayed old-session reports', async (context) => {
-    // This mutable journal records the one full-build command admitted for the active runtime session.
+    // These journals distinguish WebSocket receipt from the host accepting a report for the active build.
     const infos: string[] = []
-    const logger = createLogger('silent')
+    const reports: RuntimeReport[] = []
+    const logger = createLogger('error')
     logger.info = (message) => {
         infos.push(message)
     }
-    const fixture = await startDevFixture(logger, '127.0.0.1', createOptions(), 'memory')
+    const fixture = await startDevFixture(logger, '127.0.0.1', createOptions(), 'memory', undefined, {
+        'src/pages/home/index.tsx': renderPage('rebuild generation 0')
+    })
     context.after(fixture.close)
+    fixture.server.ws.on(runtimeReportEvent, (report) => {
+        reports.push(report)
+    })
 
     const initialInfoSource = await waitForFile(
         fixture.infoPath,
@@ -1348,7 +1354,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         kind: 'rebuild',
         reason: 'must be ignored'
     })
-    await delay(50)
+    await waitForCondition(() => reports.some((report) => report.buildId === 'stale-build'), maximumWaitAttempts)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), initialInfoSource)
     assert.doesNotMatch(infos.join('\n'), /must be ignored/)
 
@@ -1378,10 +1384,11 @@ test('rotates build identity on a current rebuild report and rejects delayed old
     assert.ok(engine)
     await engine.ensureCurrentBuildFinish()
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('first generation in the new build'))
+    // Equal-length writes preserve the watched file identity across both Page edits.
+    await writeFile(fixture.pagePath, renderPage('rebuild generation 1'), { flag: 'r+' })
     const firstPatches = await waitForFile(
         fixture.patchesPath,
-        (source) => source.includes('first generation in the new build'),
+        (source) => source.includes('rebuild generation 1'),
         maximumWaitAttempts
     )
     assert.match(firstPatches, new RegExp(`buildId: ${JSON.stringify(nextInfo.buildId)}`))
@@ -1391,17 +1398,19 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         kind: 'applied',
         seq: Number.MAX_SAFE_INTEGER
     })
-    await delay(50)
-
-    await publishSourceGeneration(fixture.pagePath, renderPage('second generation in the new build'))
-    const secondPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('second generation in the new build'),
+    await waitForCondition(
+        () => reports.some((report) => report.kind === 'applied' && report.buildId === initialInfo.buildId),
         maximumWaitAttempts
     )
 
-    assert.match(secondPatches, /first generation in the new build/)
-    assert.match(secondPatches, /second generation in the new build/)
+    await writeFile(fixture.pagePath, renderPage('rebuild generation 2'), { flag: 'r+' })
+    const secondPatches = await waitForFile(
+        fixture.patchesPath,
+        (source) => source.includes('rebuild generation 2'),
+        maximumWaitAttempts
+    )
+    assert.match(secondPatches, /rebuild generation 1/, 'A stale receipt must not prune the active patch range')
+    assert.equal(await readFile(fixture.infoPath, 'utf8'), nextInfoSource)
 })
 
 test('reports a failed physical patch transaction through the serialized host boundary', async (context) => {
