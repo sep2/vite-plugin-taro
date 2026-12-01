@@ -4,6 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
+import { asyncScheduler } from 'rxjs'
 import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
@@ -97,7 +98,8 @@ async function startDevFixture(
     publicAsset?: { fileName: string; source: string },
     initialSources?: Readonly<Record<string, string>>,
     cssCodeSplit?: boolean,
-    watchPageFromCapsule?: boolean
+    watchPageFromCapsule?: boolean,
+    fixturePlugin?: Plugin
 ): Promise<DevFixture> {
     const persistedBundleFiles = bundleOutput === 'capsule' ? [pageCapsuleFileName] : []
     const root = await createTestProject('dev-host-')
@@ -154,6 +156,7 @@ async function startDevFixture(
             customLogger: logger,
             plugins: [
                 vpt(options),
+                fixturePlugin,
                 {
                     name: 'test:page-capsule-dependency',
                     transform: {
@@ -763,6 +766,73 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     assert.equal(runtime.run('globalThis.__lazyExecutions'), 3)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
+})
+
+test('preserves Page CSS when the next JavaScript scan overlaps patch publication', {
+    timeout: 20_000
+}, async (context) => {
+    const nextScanStarted = Promise.withResolvers<void>()
+    const resumeScan = Promise.withResolvers<void>()
+    const firstMarker = 'first styled edit'
+    const secondMarker = 'second styled edit'
+    const renderStyledPage = (marker: string) => `import './index.css'\n${renderPage(marker)}`
+    const pauseNextScan: Plugin = {
+        name: 'test:pause-page-scan',
+        async transform(code, id) {
+            if (id.endsWith('/src/pages/home/index.tsx') && code.includes(secondMarker)) {
+                nextScanStarted.resolve()
+                await resumeScan.promise
+            }
+        }
+    }
+    const fixture = await startDevFixture(
+        createLogger('silent'),
+        '127.0.0.1',
+        createOptions(),
+        'memory',
+        undefined,
+        {
+            'src/pages/home/index.tsx': renderStyledPage('styled baseline'),
+            'src/pages/home/index.css': '.page-local { padding: 8px; }'
+        },
+        undefined,
+        undefined,
+        pauseNextScan
+    )
+    context.after(fixture.close)
+    const outputPath = path.join(fixture.outDir, 'pages/home/index.wxss')
+    const originalCss = await readFile(outputPath, 'utf8')
+    assert.match(originalCss, /padding:\s*8rpx/)
+
+    // Hold the first HMR batch until Rolldown starts rescanning the Page but has not resolved its imports.
+    context.mock.timers.enable({ apis: ['setInterval'] })
+    const schedule = context.mock.method(asyncScheduler, 'schedule')
+    try {
+        await publishSourceGeneration(fixture.pagePath, renderStyledPage(firstMarker))
+        await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
+        await publishSourceGeneration(fixture.pagePath, renderStyledPage(secondMarker))
+        await nextScanStarted.promise
+        context.mock.timers.runAll()
+        resumeScan.resolve()
+        await waitForFile(fixture.patchesPath, (source) => source.includes(firstMarker), maximumWaitAttempts)
+        assert.equal(await readFile(outputPath, 'utf8'), originalCss)
+
+        await waitForCondition(() => schedule.mock.callCount() >= 2, maximumWaitAttempts)
+        context.mock.timers.runAll()
+        const patches = await waitForFile(
+            fixture.patchesPath,
+            (source) => source.includes(secondMarker),
+            maximumWaitAttempts
+        )
+        assert.deepEqual(
+            [...patches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])),
+            [1, 2]
+        )
+        assert.equal(await readFile(outputPath, 'utf8'), originalCss)
+    } finally {
+        resumeScan.resolve()
+        context.mock.timers.reset()
+    }
 })
 
 test('keeps last valid Page CSS and publishes contiguous JavaScript patches through native conversion repair', async (context) => {

@@ -350,8 +350,9 @@ export async function createMiniDevHost({
             return
         }
 
-        // `onHmrUpdates` runs after every affected transform has updated captured CSS and the live import graph. The style
-        // boundary retains last valid CSS on conversion errors without dropping valid JavaScript patch sequences.
+        // Another watched edit can start during the batch window. Rolldown temporarily exposes empty import lists for
+        // modules it is rescanning, so wait for the active compilation before projecting styles from the live graph.
+        await engine.ensureCurrentBuildFinish()
         const finalizedPatches = await styles.finalizeUpdate(patches, writeFile)
 
         // Successfully converted stylesheets are durable before JavaScript delivery; failed CSS is never published.
