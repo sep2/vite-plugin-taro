@@ -6,6 +6,7 @@ import transformDynamicImport from '@babel/plugin-transform-dynamic-import'
 import transformModulesSystemjs from '@babel/plugin-transform-modules-systemjs'
 import { build } from 'rolldown'
 import { minifySync } from 'rolldown/utils'
+import { System as capsuleSystem } from '../../../../../runtime/mini/systemjs/system-core.js'
 import { transformSystemJs } from './system-js.ts'
 
 type ModuleNamespace = Record<string, unknown>
@@ -14,7 +15,7 @@ type RegistrationDeclaration = (
     exportBinding: ExportBinding,
     context: Readonly<{ import(reference: string): Promise<ModuleNamespace>; meta: Readonly<{ url: string }> }>
 ) => Readonly<{
-    execute(): unknown
+    execute(): void | PromiseLike<void>
     setters?: Array<(namespace: ModuleNamespace) => void>
 }>
 type Registration = readonly [readonly string[], RegistrationDeclaration]
@@ -34,7 +35,7 @@ test('matches Babel for mutable exports, aliases, shadowing, and declaration-tim
         function postfix() { return count++ }
         function assign(value) { return count = value }
         function shadow() { let count = 20; return count++ }
-        let unset
+        var unset
         export { assign, count, count as value, postfix, prefix, shadow, unset }
     `)
 
@@ -56,7 +57,7 @@ test('matches Babel for mutable exports, aliases, shadowing, and declaration-tim
     )
 })
 
-test('matches Babel across compound, logical, nested, prefix, and postfix export writes', async () => {
+test('matches ESM across compound, logical, nested, prefix, and postfix export writes', async () => {
     const code = await buildFinalChunk(`
         let value = 1
         function mutate() {
@@ -75,21 +76,18 @@ test('matches Babel across compound, logical, nested, prefix, and postfix export
         export { mutate, shadow, value, value as alias }
     `)
 
-    await compareOracle(
-        code,
-        async ({ namespace }) => {
-            const mutate = requireFunction(namespace.mutate)
-            const shadow = requireFunction(namespace.shadow)
-            return [mutate(), namespace.value, namespace.alias, shadow(2), namespace.value]
-        },
-        undefined
-    )
+    await compareEsm(code, (namespace) => {
+        const mutate = requireFunction(namespace.mutate)
+        const shadow = requireFunction(namespace.shadow)
+        return [mutate(), namespace.value, namespace.alias, shadow(2), namespace.value]
+    })
 })
 
 test('matches Babel for property updates without republishing exported objects', async () => {
     const code = await buildFinalChunk(`
         const state = { value: 1 }
         function mutate() {
+            for (state.value of [1]) {}
             return [state.value++, ++state.value, state['value']--, --state['value']]
         }
         export { mutate, state }
@@ -108,7 +106,7 @@ test('matches Babel for property updates without republishing exported objects',
     )
 })
 
-test('matches Babel for module var declarations nested in control flow', async () => {
+test('matches ESM for module var declarations nested in control flow', async () => {
     const code = `
         if (true) { var count = 1; }
         for (var index = 0; index < 2; index++) { count += index; }
@@ -118,14 +116,10 @@ test('matches Babel for module var declarations nested in control flow', async (
         export { count, index, item, key, read };
     `
 
-    await compareOracle(
-        code,
-        async ({ namespace }) => {
-            const read = requireFunction(namespace.read)
-            return [read(), namespace.count, namespace.index, namespace.key, namespace.item]
-        },
-        undefined
-    )
+    await compareEsm(code, (namespace) => {
+        const read = requireFunction(namespace.read)
+        return [read(), namespace.count, namespace.index, namespace.key, namespace.item]
+    })
 })
 
 for (const sourcemap of [false, true]) {
@@ -150,19 +144,10 @@ for (const sourcemap of [false, true]) {
             resolveReference: (reference) => reference
         })
         const actual = await instantiate(evaluateCommonJsRegistration(result.code), new Map())
-        const babel = await instantiate(evaluateSystemRegistration(compileWithBabel(code)), new Map())
-        assert.deepEqual(actual.beforeExecute, babel.beforeExecute)
-        assert.deepEqual(actual.publications, babel.publications)
-        assert.deepEqual(Object.keys(actual.beforeExecute), [
-            'read',
-            'first',
-            'alias',
-            'nestedBefore',
-            'second',
-            'nestedAfter'
-        ])
-        assert.deepEqual(actual.publications.slice(6), [
+        assert.deepEqual(Object.keys(actual.beforeExecute), ['read', 'first', 'alias', 'nestedBefore', 'nestedAfter'])
+        assert.deepEqual(actual.publications.slice(5), [
             'nestedValue',
+            'second',
             'directValue',
             'sibling',
             'fixed',
@@ -259,9 +244,6 @@ for (const sourcemap of [false, true]) {
                     : evaluateSystemRegistration(result.code),
                 new Map()
             )
-            const babel = await instantiate(evaluateSystemRegistration(compileWithBabel(code)), new Map())
-            assert.deepEqual(actual.beforeExecute, babel.beforeExecute)
-            assert.deepEqual(actual.publications, babel.publications)
             // Export-list order is deliberately reversed; variable availability must follow declaration source order.
             assert.deepEqual(Object.keys(actual.beforeExecute), [
                 'get',
@@ -269,7 +251,6 @@ for (const sourcemap of [false, true]) {
                 'alias',
                 'first',
                 'branch',
-                'second',
                 'loop',
                 'key',
                 'fromIn',
@@ -284,7 +265,7 @@ for (const sourcemap of [false, true]) {
                 'last'
             ])
             assert.deepEqual(requireFunction(actual.namespace.read)(), [2, 1, 'entry', 3])
-            assert.deepEqual(requireFunction(actual.namespace.get)(), requireFunction(babel.namespace.get)())
+            assert.equal(actual.namespace.get, actual.namespace.read)
             if (sourcemap) {
                 assert.deepEqual(result.map?.sourcesContent, [code])
                 assert.ok(result.map?.mappings)
@@ -313,14 +294,14 @@ for (const sourcemap of [false, true]) {
     })
 }
 
-test('matches Babel for imports, exported imports, dynamic imports, and import.meta', async () => {
+test('matches Babel for imports, dynamic imports, and import.meta', async () => {
     const code = `
         import defaultValue, * as all from './dependency.js';
         import { named as local } from './dependency.js';
         const read = () => [defaultValue, all.named, local];
         const load = () => import('./lazy.js');
         const url = import.meta.url;
-        export { local as forwarded, load, read, url };
+        export { load, read, url };
     `
     const dependencies = new Map<string, ModuleNamespace>([
         ['./dependency.js', { default: 3, named: 7 }],
@@ -332,10 +313,127 @@ test('matches Babel for imports, exported imports, dynamic imports, and import.m
         async ({ namespace }) => {
             const read = requireFunction(namespace.read)
             const load = requireFunction(namespace.load)
-            return [read(), namespace.forwarded, namespace.url, await load()]
+            return [read(), namespace.url, await load()]
         },
         dependencies
     )
+})
+
+test('forwards live imports in a real Rolldown graph with the same values as native ESM', async () => {
+    const sources = new Map([
+        ['state', 'export let n = 1; export function set(value) { [n] = [value]; }'],
+        ['entry', 'import { n, set } from "state"; export { n, n as alias, set }; export function read() { return n; }']
+    ])
+    const { output } = await build({
+        input: [...sources.keys()],
+        preserveEntrySignatures: 'strict',
+        plugins: [
+            {
+                name: 'test:forwarded-imports',
+                resolveId: (id) => (sources.has(id) ? id : null),
+                load: (id) => sources.get(id)
+            }
+        ],
+        output: { format: 'es', entryFileNames: '[name].js' },
+        write: false
+    })
+    const chunks = new Map(output.filter((file) => file.type === 'chunk').map((chunk) => [chunk.fileName, chunk.code]))
+    const state = chunks.get('state.js')
+    const entry = chunks.get('entry.js')
+    assert.ok(state && entry)
+    const moduleUrl = (source: string) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+    const native: ModuleNamespace = await import(
+        moduleUrl(entry.replace('"./state.js"', JSON.stringify(moduleUrl(state))))
+    )
+    const loader = installCapsuleGraph('live-import/', chunks)
+    const capsule = loader.importSync('live-import/entry.js')
+    const observe = (ns: System.Module) => [ns.n, ns.alias, requireFunction(ns.read)()]
+    assert.deepEqual(observe(capsule), observe(native))
+    for (const value of [2, undefined, NaN, 0]) {
+        requireFunction(native.set)(value)
+        requireFunction(capsule.set)(value)
+        assert.deepEqual(observe(capsule), observe(native))
+    }
+})
+
+for (const mode of ['sync', 'async'] as const) {
+    test(`links forwarded imports in a cycle before execute and propagates updates (${mode})`, async () => {
+        const prefix = `forward-cycle/${mode}/`
+        const loader = installCapsuleGraph(
+            prefix,
+            new Map([
+                [
+                    'state',
+                    `
+                import * as view from 'barrel';
+                import { n as mirrored } from 'barrel';
+                function set(v) { n = v; }
+                const before = ['late' in view, view.set === set];
+                let late;
+                let n = 1;
+                export { before, set, late, n as default, mirrored };
+            `
+                ],
+                [
+                    'barrel',
+                    `
+                import value, { late, set } from 'state';
+                import * as source from 'state';
+                export { value as n, value as "__proto__", late, set, source };
+            `
+                ]
+            ])
+        )
+        const load = (id: string) => (mode === 'sync' ? loader.importSync(prefix + id) : loader.import(prefix + id))
+        const view = await load('barrel')
+        const state = await load('state')
+        assert.deepEqual(state.before, [false, true])
+        assert.equal(view.source, state)
+        assert.ok(Object.hasOwn(view, 'late'))
+        assert.equal(view.late, undefined)
+        for (const value of [0, NaN, NaN, undefined, 42]) {
+            requireFunction(view.set)(value)
+            assert.deepEqual([view.n, Reflect.get(view, '__proto__'), state.mirrored], [value, value, value])
+        }
+    })
+}
+
+test('publishes only changed forwarded bindings with all their aliases and current import values', () => {
+    const code = `
+        import { a as __systemForwarded, b, noise as Object } from 'state';
+        function read() { return [__systemForwarded, b, Object]; }
+        export { __systemForwarded as first, __systemForwarded as second, b as third, read };
+    `
+    const [, declare] = evaluateCommonJsRegistration(compile(code).code)
+    // Capture the packet and reenter the module exactly when its importer is notified.
+    const observations: unknown[] = []
+    let read: unknown
+    const declaration = declare(
+        (names, value) => {
+            if (names === 'read') {
+                read = value
+            } else {
+                observations.push([names, requireFunction(read)()])
+            }
+        },
+        { import: async () => ({}), meta: { url: 'barrel' } }
+    )
+    const setter = declaration.setters?.[0]
+    assert.ok(setter)
+    setter({ noise: 0 })
+    setter({ a: undefined, noise: 1 })
+    setter({ a: undefined, noise: 2 })
+    setter({ a: NaN, b: 2, noise: 3 })
+    setter({ a: NaN, b: 2, noise: 4 })
+    assert.deepEqual(requireFunction(read)(), [NaN, 2, 4])
+    setter({ a: NaN, b: 0, noise: 5 })
+    setter({ a: NaN, b: -0, noise: 6 })
+    assert.deepEqual(observations, [
+        [Object.assign(Object.create(null), { first: undefined, second: undefined }), [undefined, undefined, 1]],
+        [Object.assign(Object.create(null), { first: NaN, second: NaN, third: 2 }), [NaN, 2, 3]],
+        [Object.assign(Object.create(null), { third: 0 }), [NaN, 0, 5]],
+        [Object.assign(Object.create(null), { third: -0 }), [NaN, -0, 6]]
+    ])
 })
 
 test('matches Babel for classes, destructured initialization, and collision-prone helper names', async () => {
@@ -374,15 +472,48 @@ test('matches Babel for array holes and rest declarations', async () => {
     await compareOracle(code, async ({ namespace }) => [namespace.first, namespace.rest], undefined)
 })
 
-test('allocates a dependency prefix beyond every concrete source collision', () => {
-    const result = compile(`
-        import { value } from './dependency.js';
-        const __systemDependency0 = 'collision';
-        export { __systemDependency0, value };
-    `)
+test('checks a wide shadowing parameter list once and keeps free reads in its defaults', async () => {
+    const names = Array.from({ length: 256 }, (_, index) => `shadow${index}`)
+    const code = [
+        `function first(${names.join(',')}, result = free) { return [shadow0, result]; }`,
+        `let ${names.join(',')}, free = 42;`,
+        'export { first };'
+    ].join('\n')
+    const iterate = Array.prototype[Symbol.iterator]
+    // Count iterations of this AST parameter list, not elapsed time or iterations of unrelated walker arrays.
+    let scans = 0
+    Array.prototype[Symbol.iterator] = function (this: unknown[]) {
+        const first: unknown = this[0]
+        if (
+            this.length === names.length + 1 &&
+            typeof first === 'object' &&
+            first !== null &&
+            'name' in first &&
+            first.name === 'shadow0'
+        ) {
+            scans++
+        }
+        return iterate.call(this)
+    }
+    const output = (() => {
+        try {
+            return compile(code)
+        } finally {
+            Array.prototype[Symbol.iterator] = iterate
+        }
+    })()
+    assert.equal(scans, 1)
+    const instance = await instantiate(evaluateCommonJsRegistration(output.code), new Map())
+    assert.deepEqual(requireFunction(instance.namespace.first)(1), [1, 42])
+})
 
-    assert.match(result.code, /function\(__systemDependency10\)/)
-    assert.doesNotMatch(result.code, /function\(__systemDependency0\)/)
+test('publishes each bare var alias once regardless of redeclarations', async () => {
+    const code = 'var x; var x; var x; export { x as first, x as second };'
+    const output = compile(code)
+    assert.equal(output.code.match(/\["first"\]:void 0/g)?.length, 1)
+    assert.equal(output.code.match(/\["second"\]:void 0/g)?.length, 1)
+    const instance = await instantiate(evaluateCommonJsRegistration(output.code), new Map())
+    assert.deepEqual(instance.beforeExecute, { first: undefined, second: undefined })
 })
 
 const nameAllocationCases = [
@@ -392,18 +523,18 @@ const nameAllocationCases = [
         reserved: ['__systemDependency0', '__systemDependency10'],
         exportBinding: '__systemExport',
         context: '__systemContext',
-        dependencyPrefix: '__systemDependency'
+        dependencyParameter: '__systemDependency'
     },
     {
-        name: 'unused prefix base and sparse helper suffixes',
+        name: 'reserved setter name and sparse helper suffixes',
         dependencies: 1,
         reserved: ['__systemDependency', '__systemContext1', '__systemExport1'],
         exportBinding: '__systemExport',
         context: '__systemContext',
-        dependencyPrefix: '__systemDependency'
+        dependencyParameter: '__systemDependency1'
     },
     {
-        name: 'first, middle, and last setter collisions',
+        name: 'consecutive helper-name collisions',
         dependencies: 3,
         reserved: [
             '__systemContext',
@@ -411,31 +542,31 @@ const nameAllocationCases = [
             '__systemExport',
             '__systemExport1',
             '__systemDependency2',
-            '__systemDependency10',
-            '__systemDependency21'
+            '__systemDependency',
+            '__systemDependency1'
         ],
         exportBinding: '__systemExport2',
         context: '__systemContext2',
-        dependencyPrefix: '__systemDependency3'
+        dependencyParameter: '__systemDependency3'
     },
     {
-        name: '1024 dependencies with late collisions',
+        name: '1024 sibling setters with one shared collision search',
         dependencies: 1024,
-        reserved: ['__systemDependency1023', '__systemDependency1999', '__systemDependency2512'],
+        reserved: ['__systemDependency', '__systemDependency1', '__systemDependency2', '__systemDependency1023'],
         exportBinding: '__systemExport',
         context: '__systemContext',
-        dependencyPrefix: '__systemDependency3'
+        dependencyParameter: '__systemDependency3'
     }
 ]
 
 for (const scenario of nameAllocationCases) {
     for (const sourcemap of [false, true]) {
-        test(`allocates SystemJS names without temporary collections: ${scenario.name} (maps: ${sourcemap})`, async () => {
+        test(`allocates one collision-free parameter for all dependency setters: ${scenario.name} (maps: ${sourcemap})`, async () => {
             const indices = Array.from({ length: scenario.dependencies }, (_, index) => index)
             const code = [
                 ...indices.map((index) => `import { value as value${index} } from './dependency-${index}.js';`),
                 ...scenario.reserved.map((name, index) => `const ${name} = 'authored-${index}';`),
-                // This property name belongs only to the source-identifier set, not to any binding or export set.
+                // Only the source identifier index contains this property key.
                 'const marker = { __systemNameAllocationSentinel: true };',
                 `const values = [${indices.map((index) => `value${index}`).join(',')}];`,
                 `const authored = [${scenario.reserved.join(',')}];`,
@@ -443,14 +574,14 @@ for (const scenario of nameAllocationCases) {
                 "const load = () => import('./lazy.js');",
                 'export { values, authored, url, load };'
             ].join('\n')
-            const { output, stats } = compileWithNameAllocationStats(code, sourcemap)
+            const { output, probes } = compileWithDependencyProbeCount(code, sourcemap)
             assert.ok(output.code.includes(`function(${scenario.exportBinding},${scenario.context})`))
-            const setterNames = [...output.code.matchAll(/function\((__systemDependency\d+)\)\{/g)].map(
+            const setterNames = [...output.code.matchAll(/function\((__systemDependency\d*)\)\{/g)].map(
                 (match) => match[1]
             )
             assert.deepEqual(
                 setterNames,
-                indices.map((index) => `${scenario.dependencyPrefix}${index}`)
+                indices.map(() => scenario.dependencyParameter)
             )
 
             const lazy = { value: 'lazy' }
@@ -477,23 +608,23 @@ for (const scenario of nameAllocationCases) {
             } else {
                 assert.equal(output.map, null)
             }
-            assert.deepEqual(stats, { identifierSetIterations: 0, candidateArrays: 0, candidateArrayEntries: 0 })
+            assert.ok(probes <= scenario.reserved.length + 1, `unexpected setter-name probes: ${probes}`)
         })
     }
 }
 
 test('avoids imported setter names and nested context/export bindings without changing published values', async () => {
     const code = [
-        "import { value as __systemDependency0 } from './dependency.js';",
+        "import { value as __systemDependency } from './dependency.js';",
         'function inspect(__systemContext, __systemExport) {',
-        '    return [__systemDependency0, import.meta.url, __systemContext, __systemExport];',
+        '    return [__systemDependency, import.meta.url, __systemContext, __systemExport];',
         '}',
         "const load = (__systemContext1) => import('./lazy.js');",
-        'export { __systemDependency0, inspect, load };'
+        'export { __systemDependency, inspect, load };'
     ].join('\n')
     const output = compile(code)
     assert.match(output.code, /function\(__systemExport1,__systemContext2\)/)
-    assert.match(output.code, /function\(__systemDependency10\)/)
+    assert.match(output.code, /function\(__systemDependency1\)/)
     const lazy = { value: 9 }
     const instance = await instantiate(
         evaluateCommonJsRegistration(output.code),
@@ -502,7 +633,7 @@ test('avoids imported setter names and nested context/export bindings without ch
             ['./lazy.js', lazy]
         ])
     )
-    assert.equal(instance.namespace.__systemDependency0, 7)
+    assert.equal(instance.namespace.__systemDependency, 7)
     assert.deepEqual(requireFunction(instance.namespace.inspect)('context', 'export'), [
         7,
         'assets/chunk.js',
@@ -533,7 +664,9 @@ test('supports quoted import and export names through bracket member access', as
     `
     const dependencies = new Map<string, ModuleNamespace>([['./dependency.js', { 'kebab-name': 42 }]])
 
-    await compareOracle(code, async ({ namespace }) => namespace['public-name'], dependencies)
+    const instance = await instantiate(evaluateCommonJsRegistration(compile(code).code), dependencies)
+    assert.deepEqual(instance.beforeExecute, { 'public-name': 42 })
+    assert.deepEqual(instance.publications, ['public-name'])
 })
 
 test('matches Babel for top-level this and lexical versus dynamic this', async () => {
@@ -556,14 +689,14 @@ test('matches Babel for top-level this and lexical versus dynamic this', async (
     )
 })
 
-test('matches Babel for top-level await', async () => {
+test('matches ESM for top-level await', async () => {
     const code = `
         let value;
         value = await Promise.resolve(42);
         export { value };
     `
 
-    await compareOracle(code, async ({ namespace }) => [namespace.value], undefined)
+    await compareEsm(code, (namespace) => [namespace.value])
 })
 
 test('renders empty and local-only chunks without export notifications', () => {
@@ -639,31 +772,33 @@ test('emits composable source maps while preserving hoisted function edits', asy
     assert.equal(instance.namespace.value, 2)
 })
 
-test('preserves adjacent hoisted functions and an unmapped function ending at EOF', async () => {
+test('emits identical registrations across map modes with adjacent declarations and a function at EOF', async () => {
     const code =
-        "function first(){return ++count}function second(){return count++}import{value}from'./dependency.js';let count=value;export{count,first,second,last};function last(){return count+=value}"
+        "function first(){return ++count}function second(){return count++}import{value}from'./dependency.js';let count=value;export{count,first,second,Marker,last};function base(){}class Marker extends base{static value=count}function last(){return count+=value}"
+    const options = {
+        code,
+        filename: 'assets/chunk.js',
+        format: 'commonjs-registration',
+        resolveReference: (reference: string) => reference
+    } as const
+    const mapped = transformSystemJs({ ...options, sourcemap: true })
+    const unmapped = transformSystemJs({ ...options, sourcemap: false })
+    assert.equal(unmapped.code, mapped.code)
+    assert.equal(unmapped.map, null)
+    assert.deepEqual(mapped.map?.sourcesContent, [code])
+
     const dependencies = new Map([['./dependency.js', { value: 2 }]])
-    for (const sourcemap of [false, true]) {
-        const result = transformSystemJs({
-            // MagicString's existing move path needs a destination beyond the function, as in newline-ended Rolldown output.
-            code: sourcemap ? `${code}\n` : code,
-            filename: 'assets/chunk.js',
-            format: 'commonjs-registration',
-            sourcemap,
-            resolveReference(reference) {
-                return reference
-            }
-        })
-        const instance = await instantiate(evaluateCommonJsRegistration(result.code), dependencies)
-        assert.equal(instance.beforeExecute.first, 'function')
-        assert.equal(instance.beforeExecute.second, 'function')
-        assert.equal(instance.beforeExecute.last, 'function')
-        assert.equal(instance.namespace.count, 2)
-        assert.equal(requireFunction(instance.namespace.first)(), 3)
-        assert.equal(requireFunction(instance.namespace.second)(), 3)
-        assert.equal(requireFunction(instance.namespace.last)(), 6)
-        assert.equal(instance.namespace.count, 6)
-    }
+    const instance = await instantiate(evaluateCommonJsRegistration(unmapped.code), dependencies)
+    assert.equal(instance.beforeExecute.first, 'function')
+    assert.equal(instance.beforeExecute.second, 'function')
+    assert.equal(instance.beforeExecute.last, 'function')
+    assert.ok(!('Marker' in instance.beforeExecute))
+    assert.equal(requireClass(instance.namespace.Marker).value, 2)
+    assert.equal(instance.namespace.count, 2)
+    assert.equal(requireFunction(instance.namespace.first)(), 3)
+    assert.equal(requireFunction(instance.namespace.second)(), 3)
+    assert.equal(requireFunction(instance.namespace.last)(), 6)
+    assert.equal(instance.namespace.count, 6)
 })
 
 for (const format of ['system-register', 'commonjs-registration'] as const) {
@@ -713,6 +848,313 @@ test('renders a large hoisted function set without losing declaration-time expor
     assert.equal(instance.namespace.count, names.length)
 })
 
+for (const sourcemap of [false, true]) {
+    test(`composes initialization and inferred names at a shared expression boundary (maps: ${sourcemap})`, async () => {
+        const code = 'let f; const r = f = () => 1; export {f,r};'
+        const { code: output } = transformSystemJs({
+            code,
+            filename: 'names.js',
+            format: 'commonjs-registration',
+            sourcemap,
+            resolveReference: (id) => id
+        })
+        const { namespace } = await instantiate(evaluateCommonJsRegistration(output), new Map())
+        assert.equal(namespace.f, namespace.r)
+        assert.ok(typeof namespace.f === 'function')
+        assert.equal(namespace.f.name, 'f')
+    })
+}
+
+test('matches native ESM when final Rolldown output writes before lexical initialization', async () => {
+    const code = await buildFinalChunk(`
+        let observed;
+        try { [x] = [2]; observed = 'assigned'; } catch (e) { observed = e.name; }
+        let x = 1;
+        export { observed, x };
+    `)
+    await compareEsm(code, ({ observed, x }) => {
+        assert.equal(observed, 'ReferenceError')
+        return x
+    })
+})
+
+for (const sourcemap of [false, true]) {
+    test(`hoisted functions respect cell creation, initialization and mutation (maps: ${sourcemap})`, async () => {
+        const code = `
+            function get() { return { x }; }
+            function type() { return typeof x; }
+            function put(rhs) { return x = rhs(); }
+            function add(rhs) { return x += rhs(); }
+            function update() { return x++; }
+            function unpack(rhs) { return [x] = rhs(); }
+            function constant(rhs) { return c = rhs(); }
+            function unpackConst(rhs) { return [c] = rhs(); }
+            function localConst(rhs) { return local = rhs(); }
+            function construct() { return new C(); }
+            function readFn() { return fn(); }
+            let x;
+            const c = 4, local = 5;
+            class C { static inner() { [C] = []; } }
+            const fn = function() { return this; };
+            const ReferenceError = null, TypeError = null;
+            export { x, x as alias, c, C, get, type, put, add, update, unpack, constant, unpackConst, localConst, construct, readFn };
+        `
+        const { code: output } = transformSystemJs({
+            code,
+            filename: 'binding.js',
+            format: 'commonjs-registration',
+            sourcemap,
+            resolveReference: (id) => id
+        })
+        const [, declare] = evaluateCommonJsRegistration(output)
+        // This consumer can invoke hoisted exports between link and execute, as in a module cycle.
+        const ns: ModuleNamespace = Object.create(null)
+        const record: string[] = []
+        const { execute } = declare(
+            (names, value) => {
+                if (typeof names === 'string') {
+                    record.push(names)
+                    ns[names] = value
+                } else {
+                    record.push(...Object.keys(names))
+                    Object.assign(ns, names)
+                }
+                return value
+            },
+            { import: async () => ({}), meta: { url: 'binding.js' } }
+        )
+        const invoke = (name: string, ...args: unknown[]) => requireFunction(ns[name])(...args)
+        // A plain assignment evaluates the RHS before PutValue; a compound assignment reads first.
+        let calls = 0
+        const rhs = () => {
+            calls++
+            return 12
+        }
+        const iterable = () => {
+            calls++
+            return [12]
+        }
+        record.length = 0
+        for (const name of ['get', 'type', 'update', 'construct', 'readFn']) {
+            assert.throws(() => invoke(name), ReferenceError)
+        }
+        assert.throws(() => invoke('add', rhs), ReferenceError)
+        assert.equal(calls, 0)
+        assert.throws(() => invoke('put', rhs), ReferenceError)
+        assert.throws(() => invoke('unpack', iterable), ReferenceError)
+        assert.throws(() => invoke('constant', rhs), ReferenceError)
+        assert.equal(calls, 3)
+        assert.deepEqual(record, [])
+        await execute()
+        assert.ok(Object.hasOwn(ns, 'x'))
+        assert.deepEqual(invoke('get'), { x: undefined })
+        assert.equal(invoke('readFn'), undefined)
+        assert.equal(
+            invoke('put', () => 6n),
+            6n
+        )
+        assert.equal(invoke('update'), 6n)
+        assert.equal(ns.alias, 7n)
+        const C = ns.C
+        assert.ok(typeof C === 'function')
+        assert.ok(invoke('construct') instanceof C)
+        record.length = 0
+        assert.throws(requireFunction(Reflect.get(C, 'inner')), TypeError)
+        assert.throws(() => invoke('constant', rhs), TypeError)
+        assert.throws(() => invoke('unpackConst', iterable), TypeError)
+        assert.throws(() => invoke('localConst', rhs), TypeError)
+        assert.equal(ns.c, 4)
+        assert.deepEqual(record, [])
+    })
+}
+
+test('initializes declaration patterns one binding at a time and preserves shadowing', async () => {
+    const code = `
+        function read() { return a; }
+        function before() { try { return typeof b } catch (e) { return e.name; } }
+        const { a = 1, b = [read(), before()] } = {};
+        let fn; fn ||= () => {};
+        function shadow(a) { return [a] = [3]; }
+        function iterate(items) { for ({ f: fn } of items) {} }
+        export { a, b, fn, shadow, iterate };
+    `
+    await compareEsm(code, (ns) => {
+        assert.deepEqual(ns.b, [1, 'ReferenceError'])
+        assert.ok(typeof ns.fn === 'function')
+        assert.equal(ns.fn.name, 'fn')
+        requireFunction(ns.iterate)([{ f: 2 }])
+        return [requireFunction(ns.shadow)(), ns.a, ns.fn]
+    })
+})
+
+test('resolves module writes in parameters and switch discriminants outside the body bindings', async () => {
+    const code = await buildFinalChunk(`
+        export let x = 0;
+        export function parameter(arg = [x] = [1]) { var x = arg.length; return () => ++x; }
+        export function dispatch(n) { switch (([x] = [n])[0]) { case 2: let x = n; return () => ++x; default: return () => x; } }
+    `)
+    await compareEsm(code, (ns) => {
+        const local = requireFunction(ns.parameter)()
+        return [ns.x, requireFunction(local)(), requireFunction(requireFunction(ns.dispatch)(2))(), ns.x]
+    })
+})
+
+test('preserves mutable private cells, alias initializer names and var writes inside catch', async () => {
+    const code = `
+        var counter = 1;
+        try { throw 0 } catch (counter) { var counter = 5; }
+        function writePrivate(value) { return [hidden] = [value]; }
+        function attempt() { try { writePrivate(2); } catch (e) { return e.name; } }
+        const early = attempt();
+        let hidden;
+        writePrivate(3);
+        const named = function() {};
+        const after = hidden;
+        export { early, after, named, named as alias, counter };
+    `
+    await compareEsm(code, (ns) => {
+        assert.ok(typeof ns.named === 'function')
+        return [ns.early, ns.after, ns.named.name, ns.alias === ns.named, ns.counter]
+    })
+})
+
+test('publishes each successful assignment in an async iteration head', async () => {
+    const code = `let x; let sum = 0; for await ({x} of [{x:1},{x:2}]) { sum += x; } export {x,sum};`
+    await compareEsm(code, (ns) => [ns.x, ns.sum])
+})
+
+test('publishes the decorated class from the SWC 2022-03 shared chunk at initialization', async () => {
+    // Reduced from the WX production chunk: Rolldown exports the result cell, not the input class.
+    const code = `
+        var _Shared, _initClass, initialized;
+        var Shared = class Original {};
+        function decorate(input) { return { c: [class extends input {}, () => { initialized = _Shared; }] }; }
+        ({c: [_Shared, _initClass]} = decorate(Shared));
+        _initClass();
+        export { _Shared as t, initialized, Shared as input };
+    `
+    await compareOracle(
+        code,
+        async ({ namespace }) => {
+            assert.equal(namespace.t, namespace.initialized)
+            assert.notEqual(namespace.t, namespace.input)
+            return typeof namespace.t
+        },
+        undefined
+    )
+})
+
+for (const sourcemap of [false, true]) {
+    test(`matches ESM for pattern results, partial writes and inferred names (maps: ${sourcemap})`, async () => {
+        const code = `
+            let value, rest, tail;
+            function assign(source, key, __systemTargets) {
+                return ({ [key]: [value, , ...rest], value = (class { static inferred = this.name }), ...tail } = source());
+            }
+            function partial(iter, fail) { [value, tail = fail()] = iter; }
+            function shadow(value, obj) { [value, obj.value] = [8, 9]; return value; }
+            function defaults() { [value = () => tail++] = []; [(tail) = function(){}] = []; return [value.name, tail.name]; }
+            export { value, value as alias, rest, tail, assign, partial, shadow, defaults };
+        `
+        const result = transformSystemJs({
+            code,
+            filename: 'common/shared.js',
+            sourcemap,
+            format: 'commonjs-registration',
+            resolveReference: (id) => id
+        })
+        const actual = await instantiate(evaluateCommonJsRegistration(result.code), new Map())
+        const esm: ModuleNamespace = await import(`data:text/javascript,${encodeURIComponent(code)}#${sourcemap}`)
+        for (const ns of [esm, actual.namespace]) {
+            const rhs = {
+                c: [1, 2, 3],
+                get value() {
+                    assert.equal(ns.value, 1)
+                    assert.equal(ns.alias, 1)
+                    return undefined
+                },
+                extra: 4
+            }
+            // Observe evaluation counts and iterator closing across a later throwing default.
+            let evaluations = 0
+            let closed = false
+            const result = requireFunction(ns.assign)(
+                () => {
+                    evaluations++
+                    return rhs
+                },
+                'c',
+                null
+            )
+            assert.equal(evaluations, 1)
+            assert.equal(result, rhs)
+            assert.ok(typeof ns.value === 'function')
+            assert.equal(Reflect.get(ns.value, 'inferred'), 'value')
+            assert.equal(ns.value, ns.alias)
+            assert.deepEqual(ns.rest, [3])
+            assert.deepEqual(ns.tail, { extra: 4 })
+            function* items() {
+                try {
+                    yield 5
+                    yield undefined
+                } finally {
+                    closed = true
+                }
+            }
+            assert.throws(
+                () =>
+                    requireFunction(ns.partial)(items(), () => {
+                        throw new Error('stop')
+                    }),
+                /stop/
+            )
+            assert.ok(closed)
+            const member = { value: 0 }
+            assert.equal(requireFunction(ns.shadow)(null, member), 8)
+            assert.equal(member.value, 9)
+            assert.equal(ns.value, 5)
+            assert.equal(ns.alias, 5)
+            assert.deepEqual(requireFunction(ns.defaults)(), ['value', ''])
+        }
+    })
+}
+
+test('shares one setter across repeated writes and publishes aliases in one notification per write', async () => {
+    const writes = 64
+    const code = `let x; function run() { ${Array.from({ length: writes }, (_, i) => `[x] = [${i}];`).join('')} } export { x, x as alias, x as "__proto__", run };`
+    const result = compile(code)
+    assert.equal(result.code.match(/set x\(__systemTargets\)/g)?.length, 1)
+    const registration = evaluateCommonJsRegistration(result.code)
+    // Record actual publisher invocations rather than counting exported keys after the fact.
+    const batches: unknown[] = []
+    const instance = await instantiate(
+        [
+            registration[0],
+            (publish, context) =>
+                registration[1]((names, value) => {
+                    batches.push(names)
+                    return publish(names, value)
+                }, context)
+        ],
+        new Map()
+    )
+    batches.length = 0
+    requireFunction(instance.namespace.run)()
+    assert.deepEqual(
+        batches,
+        Array.from({ length: writes }, (_, i) =>
+            Object.assign(Object.create(null), { x: i, alias: i, ['__proto__']: i })
+        )
+    )
+})
+
+test('omits pattern setters for local and shadowed targets', () => {
+    const shadowed = 'let x; function f(x) { [x] = [1]; } export { x, f };'
+    for (const code of [shadowed, 'let x; [x] = [1];']) {
+        assert.doesNotMatch(compile(code).code, /__systemTargets/)
+    }
+})
+
 test('rejects source-level module forms outside final Rolldown chunk grammar', () => {
     assert.throws(() => compile(`export const value = 1;`), /declaration exports/)
     assert.throws(() => compile(`export default 1;`), /source-level ExportDefaultDeclaration/)
@@ -723,14 +1165,6 @@ test('rejects source-level module forms outside final Rolldown chunk grammar', (
         /import phases, attributes, or type-only imports/
     )
     assert.throws(() => compile(`export { missing };`), /export of non-module binding/)
-    assert.throws(
-        () => compile(`let value; ({ value } = source); export { value };`),
-        /destructuring write to exported binding/
-    )
-    assert.throws(
-        () => compile(`let value; for ({ value } of values) {} export { value };`),
-        /destructuring write to exported binding/
-    )
     assert.throws(
         () => compile(`const load = () => import('./lazy.js', { with: { type: 'json' } }); export { load };`),
         /dynamic import options or phases/
@@ -758,6 +1192,13 @@ async function compareOracle(
     assert.deepEqual(oxc.publications, babel.publications)
 }
 
+/** Compare source-level observations with an actual ESM module, independently of notification protocol. */
+async function compareEsm(code: string, observe: (namespace: ModuleNamespace) => unknown): Promise<void> {
+    const esm: ModuleNamespace = await import(`data:text/javascript,${encodeURIComponent(code)}`)
+    const actual = await instantiate(evaluateCommonJsRegistration(compile(code).code), new Map())
+    assert.deepEqual(await observe(actual.namespace), await observe(esm))
+}
+
 /** Compiles the fixture through the production final-chunk path. */
 function compile(code: string) {
     return transformSystemJs({
@@ -771,29 +1212,21 @@ function compile(code: string) {
     })
 }
 
-/** Observe allocation work through the public compiler without adding a production test seam or writing fixtures. */
-function compileWithNameAllocationStats(code: string, sourcemap: boolean) {
-    const originalIterator = Set.prototype[Symbol.iterator]
-    const originalFrom = Array.from
-    // These counters are local to one synchronous transform; no call histories or fixture outputs are retained.
-    const stats = { identifierSetIterations: 0, candidateArrays: 0, candidateArrayEntries: 0 }
-    // Instrument only while compiling in this isolated test worker and restore both builtins before any async work.
-    Set.prototype[Symbol.iterator] = function (this: Set<unknown>) {
-        if (this.has('__systemNameAllocationSentinel')) {
-            stats.identifierSetIterations += 1
+/** Count setter-name membership probes during this synchronous transform, independently of dependency count. */
+function compileWithDependencyProbeCount(code: string, sourcemap: boolean) {
+    const has = Set.prototype.has
+    // Instrument only the generated name family and restore before running module code.
+    let probes = 0
+    Set.prototype.has = function (this: Set<unknown>, key: unknown) {
+        if (
+            typeof key === 'string' &&
+            key.startsWith('__systemDependency') &&
+            has.call(this, '__systemNameAllocationSentinel')
+        ) {
+            probes++
         }
-        return originalIterator.call(this)
+        return has.call(this, key)
     }
-    Array.from = new Proxy(originalFrom, {
-        apply(target, thisArgument: unknown, argumentsList: unknown[]) {
-            const result: unknown = Reflect.apply(target, thisArgument, argumentsList)
-            if (Array.isArray(result) && typeof result[0] === 'string' && result[0].startsWith('__systemDependency')) {
-                stats.candidateArrays += 1
-                stats.candidateArrayEntries += result.length
-            }
-            return result
-        }
-    })
     try {
         const output = transformSystemJs({
             code,
@@ -802,10 +1235,9 @@ function compileWithNameAllocationStats(code: string, sourcemap: boolean) {
             sourcemap,
             resolveReference: (reference) => reference
         })
-        return { output, stats }
+        return { output, probes }
     } finally {
-        Set.prototype[Symbol.iterator] = originalIterator
-        Array.from = originalFrom
+        Set.prototype.has = has
     }
 }
 
@@ -915,6 +1347,25 @@ async function instantiate(
     )
     await declaration.execute()
     return { beforeExecute, namespace, publications }
+}
+
+/** Load final chunks through the actual Mini Program linker with registry IDs isolated to one graph. */
+function installCapsuleGraph(prefix: string, chunks: ReadonlyMap<string, string>): System.Loader {
+    const loader: System.Loader = capsuleSystem
+    loader.instantiate = (id) => {
+        const code = chunks.get(id.slice(prefix.length))
+        assert.ok(code !== undefined, id)
+        return evaluateCommonJsRegistration(
+            transformSystemJs({
+                code,
+                filename: id,
+                format: 'commonjs-registration',
+                sourcemap: false,
+                resolveReference: (reference) => prefix + reference.replace(/^\.\//, '')
+            }).code
+        )
+    }
+    return loader
 }
 
 /** Normalizes source through Rolldown when a test specifically depends on final emitted-chunk shape. */

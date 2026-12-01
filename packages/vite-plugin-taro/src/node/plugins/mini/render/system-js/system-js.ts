@@ -1,27 +1,21 @@
-/**
- * Mini Program final-chunk ESM to SystemJS compiler.
- *
- * This is deliberately not a general source-module transformer. It consumes JavaScript already normalized and bundled by
- * Rolldown, preserves the original source with range edits, and rejects module forms outside that final-chunk grammar. Keep
- * the Babel differential tests beside this file: Babel defines the expected SystemJS publication timing and runtime behavior.
- */
+/** Compile a final Rolldown ES module into a Mini Program SystemJS registration.
+ * Analyze module cells and shadowing, rewrite binding uses in place, then assemble link and execute code. */
 import type {
-    AssignmentTarget,
-    BindingPattern,
-    Class,
-    ExportSpecifier,
+    AssignmentTargetMaybeDefault,
+    AssignmentTargetRest,
+    Expression,
     ImportDeclaration,
     ModuleExportName,
     Node,
     Function as OxcFunction,
+    ParamPattern,
     Program,
     VariableDeclaration
 } from '@oxc-project/types'
-import { ScopeTracker, walk } from 'oxc-walker'
+import { isReferenceIdentifier, walk } from 'oxc-walker'
 import type { ExistingRawSourceMap } from 'rolldown'
 import { parseSync } from 'vite'
 import { RolldownMagicString } from '../../../../utils/vite-rolldown.ts'
-import { StringEditor } from './string-editor.ts'
 
 export type SystemJsOutputFormat = 'system-register' | 'commonjs-registration'
 export type SystemJsReferenceKind = 'static' | 'dynamic'
@@ -34,7 +28,6 @@ export type TransformSystemJsOptions = Readonly<{
     sourcemap: boolean
     /** Converts physical Rolldown references into the logical IDs used by the Mini capsule registry. */
     resolveReference(reference: string, kind: SystemJsReferenceKind): string
-    /** Removes the browser-only React Refresh assertion while traversing a Mini development capsule. */
 }>
 
 export type TransformSystemJsResult = Readonly<{
@@ -42,19 +35,11 @@ export type TransformSystemJsResult = Readonly<{
     map: ExistingRawSourceMap | null
 }>
 
-type SourceEditor = {
-    readonly original: string
-    appendLeft(position: number, content: string): unknown
-    appendRight(position: number, content: string): unknown
-    overwrite(start: number, end: number, content: string): unknown
-    prependLeft(position: number, content: string): unknown
-}
-
-type GeneratedNames = Readonly<{
-    context: string
-    exportBinding: string
-    dependencyPrefix: string
-}>
+type LexicalBinding = Readonly<{ end: number; immutable: boolean }>
+type BindingIdentifier = Extract<Node, { type: 'Identifier' }>
+type BindingTarget = AssignmentTargetMaybeDefault | AssignmentTargetRest | ParamPattern
+type BindingUse = 'initialize' | 'write' | 'read-write'
+type BindingVisitor = (id: BindingIdentifier, shorthand: boolean, initializer: Expression | undefined) => void
 
 type ImportBinding = Readonly<{
     imported: string | null
@@ -66,32 +51,24 @@ type MutableDependency = {
     imports: ImportBinding[]
 }
 
-type HoistedVariable = Readonly<{
-    declaration: VariableDeclaration
-    isForIterationBinding: boolean
-}>
-
-/** Immutable facts shared by the declaration and expression rewrite passes. */
+/** Module cells, link-time publications, and lexical scopes used by the rewrite and emission stages. */
 type ModuleModel = Readonly<{
+    bareVariables: ReadonlySet<string>
     dependencies: readonly MutableDependency[]
     exportNamesByLocal: ReadonlyMap<string, readonly string[]>
     functions: readonly OxcFunction[]
-    generatedNames: GeneratedNames
+    generatedNames: ReturnType<typeof createGeneratedNames>
     hasTopLevelAwait: boolean
     importBindings: ReadonlySet<string>
-    moduleVariables: readonly VariableDeclaration[]
-    nestedHoistedVariables: readonly HoistedVariable[]
+    lexicals: ReadonlyMap<string, LexicalBinding>
+    /** Source-ordered module declarations; true denotes an iteration head rather than an initializer statement. */
+    moduleVariables: ReadonlyMap<VariableDeclaration, boolean>
     outerBindings: ReadonlySet<string>
     program: Program
-    scopes: ScopeTracker
+    scopes: ReturnType<typeof createModuleScopes>
 }>
 
-/**
- * Converts one final Rolldown ES chunk into System.register data without rebuilding its complete AST through Babel.
- *
- * The compiler intentionally accepts Rolldown's normalized final-chunk grammar rather than arbitrary source modules. Every
- * unsupported module declaration fails before source edits begin, so a future Rolldown output change cannot be miscompiled.
- */
+/** Transform one normalized ES chunk while retaining its source locations. */
 export function transformSystemJs(options: TransformSystemJsOptions): TransformSystemJsResult {
     const parseResult = parseSync(options.filename, options.code)
     if (parseResult.errors.length > 0) {
@@ -99,24 +76,16 @@ export function transformSystemJs(options: TransformSystemJsOptions): TransformS
         throw new Error(`Failed to parse ${options.filename} with Oxc: ${diagnostics}`)
     }
 
-    // Analysis and validation complete before an editor can publish output. A thrown unsupported-form error therefore fails
-    // the build transaction instead of returning a partially transformed capsule.
     const model = analyzeModule(parseResult.program, options.filename)
-    if (!options.sourcemap) {
-        const editor = new StringEditor(options.code)
-        applyProgramEdits(editor, model)
-        applyExpressionEdits(editor, model, options)
-        return { code: assembleUnmappedRegistration(editor, model, options), map: null }
-    }
-
     const editor = new RolldownMagicString(options.code, { filename: options.filename })
-    applyProgramEdits(editor, model)
-    applyExpressionEdits(editor, model, options)
-    assembleMappedRegistration(editor, model, options)
+    const bindings = createModuleBindings(editor, model)
+    rewriteModule(editor, model, options, bindings)
+    const shell = createRegistrationShell(model, options, bindings)
+    assembleRegistration(editor, model.functions, shell, options.code.length)
 
     return {
         code: editor.toString(),
-        map: createSourceMap(editor, options.filename)
+        map: options.sourcemap ? createSourceMap(editor, options.filename) : null
     }
 }
 
@@ -127,49 +96,63 @@ function analyzeModule(program: Program, filename: string): ModuleModel {
     const exportNamesByLocal = new Map<string, string[]>()
     const dependencyBySource = new Map<string, MutableDependency>()
     const functions: OxcFunction[] = []
-    const moduleVariables: VariableDeclaration[] = []
-    const nestedHoistedVariables: HoistedVariable[] = []
+    const moduleVariables = new Map<VariableDeclaration, boolean>()
+    // Repeated bare var declarations publish the same cell once at link time, in first declaration order.
+    const bareVariables = new Set<string>()
     const importBindings = new Set<string>()
     const outerBindings = new Set<string>()
-    // ScopeTracker mutates only during this shared analysis walk, then freezes into the immutable model used by edit passes.
-    const scopes = new ScopeTracker({ preserveExitedScopes: true })
+    const lexicals = new Map<string, LexicalBinding>()
+    const scopes = createModuleScopes()
     // Boundary depth excludes declarations and await expressions owned by nested functions or classes from module analysis.
     let moduleBoundaryDepth = 0
-    let hasDirectEval = false
     let hasTopLevelAwait = false
 
     walk(program, {
-        scopeTracker: scopes,
         enter(node, parent) {
-            if (node.type === 'Identifier') identifierNames.add(node.name)
-            if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval') {
-                hasDirectEval = true
+            scopes.collect(node, parent)
+            if (node.type === 'Identifier') {
+                identifierNames.add(node.name)
             }
-            if (isModuleBoundary(node)) moduleBoundaryDepth += 1
-            if (node.type === 'AwaitExpression' && moduleBoundaryDepth === 0) hasTopLevelAwait = true
+            if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval') {
+                // Evaluated source can refer to lexical cells outside the statically visible references.
+                throw unsupported(filename, 'direct eval')
+            }
+            if (isModuleBoundary(node)) {
+                moduleBoundaryDepth += 1
+            }
+            if (
+                moduleBoundaryDepth === 0 &&
+                (node.type === 'AwaitExpression' || (node.type === 'ForOfStatement' && node.await))
+            ) {
+                hasTopLevelAwait = true
+            }
             if (
                 node.type === 'VariableDeclaration' &&
                 moduleBoundaryDepth === 0 &&
                 (node.kind === 'var' || parent?.type === 'Program')
             ) {
                 // The existing walk visits module cells in source order; retain that order instead of merging and sorting later.
-                moduleVariables.push(node)
-                if (node.kind === 'var') {
-                    // Direct declarations are edited through Program.body; only nested vars need a separate edit journal.
-                    if (parent?.type !== 'Program') {
-                        const isForIterationBinding =
-                            (parent?.type === 'ForInStatement' || parent?.type === 'ForOfStatement') &&
-                            parent.left === node
-                        nestedHoistedVariables.push({ declaration: node, isForIterationBinding })
-                    }
-                    bindingNamesFromDeclaration(node).forEach((name) => {
+                const iteration =
+                    (parent?.type === 'ForInStatement' || parent?.type === 'ForOfStatement') && parent.left === node
+                moduleVariables.set(node, iteration)
+                requireSupportedVariableKind(node, filename)
+                for (const declarator of node.declarations) {
+                    visitBindingIdentifiers(declarator.id, ({ name }) => {
                         outerBindings.add(name)
+                        if (node.kind !== 'var') {
+                            lexicals.set(name, { end: declarator.end, immutable: node.kind === 'const' })
+                        } else if (!declarator.init) {
+                            bareVariables.add(name)
+                        }
                     })
                 }
             }
         },
         leave(node) {
-            if (isModuleBoundary(node)) moduleBoundaryDepth -= 1
+            scopes.close(node)
+            if (isModuleBoundary(node)) {
+                moduleBoundaryDepth -= 1
+            }
         }
     })
 
@@ -186,14 +169,6 @@ function analyzeModule(program: Program, filename: string): ModuleModel {
             case 'ExportDefaultDeclaration':
             case 'ExportAllDeclaration':
                 throw unsupported(filename, `source-level ${node.type}`)
-            case 'VariableDeclaration':
-                requireSupportedVariableKind(node, filename)
-                node.declarations
-                    .flatMap((declaration) => bindingNames(declaration.id))
-                    .forEach((name) => {
-                        outerBindings.add(name)
-                    })
-                break
             case 'FunctionDeclaration': {
                 // Anonymous and ambient functions cannot occur as direct declarations in final JavaScript chunks.
                 const identifier = node.id as NonNullable<typeof node.id>
@@ -202,28 +177,28 @@ function analyzeModule(program: Program, filename: string): ModuleModel {
                 break
             }
             case 'ClassDeclaration': {
-                // Anonymous and ambient classes can occur only in source forms rejected before final chunk rendering.
+                // Within its definition a class name denotes a separate immutable binding.
                 const identifier = node.id as NonNullable<typeof node.id>
                 outerBindings.add(identifier.name)
+                lexicals.set(identifier.name, { end: node.end, immutable: false })
                 break
             }
         }
     }
 
-    scopes.freeze()
-    requireNoDirectEval(hasDirectEval, filename)
-    const generatedNames = createGeneratedNames(identifierNames, dependencyBySource.size)
+    const generatedNames = createGeneratedNames(identifierNames)
     validateExportBindings(exportNamesByLocal, outerBindings, filename)
 
     return {
+        bareVariables,
         dependencies: [...dependencyBySource.values()],
         exportNamesByLocal,
         functions,
         generatedNames,
         hasTopLevelAwait,
         importBindings,
+        lexicals,
         moduleVariables,
-        nestedHoistedVariables,
         outerBindings,
         program,
         scopes
@@ -245,7 +220,9 @@ function collectImport(
     const source = declaration.source.value
     // This map owns one mutable import list per source while declarations are folded; duplicate imports retain source order.
     const dependency = dependencyBySource.get(source) ?? { source, imports: [] }
-    if (!dependencyBySource.has(source)) dependencyBySource.set(source, dependency)
+    if (!dependencyBySource.has(source)) {
+        dependencyBySource.set(source, dependency)
+    }
 
     for (const specifier of declaration.specifiers) {
         importBindings.add(specifier.local.name)
@@ -282,10 +259,12 @@ function collectExports(
     for (const specifier of declaration.specifiers) {
         const local = moduleExportName(specifier.local)
         const exported = moduleExportName(specifier.exported)
-        // Aliases are accumulated in declaration order because nested live-binding calls must publish in the same order as Babel.
+        // Keep public names in source order when publishing all aliases of a cell.
         const names = exportNamesByLocal.get(local) ?? []
         names.push(exported)
-        if (!exportNamesByLocal.has(local)) exportNamesByLocal.set(local, names)
+        if (!exportNamesByLocal.has(local)) {
+            exportNamesByLocal.set(local, names)
+        }
     }
 }
 
@@ -302,130 +281,405 @@ function validateExportBindings(
     }
 }
 
-/** Applies declaration-level edits whose semantics are known from direct Program children. */
-function applyProgramEdits(editor: SourceEditor, model: ModuleModel): void {
-    for (const node of model.program.body) {
-        switch (node.type) {
-            case 'ImportDeclaration':
-                // Imports own no expression edits; deleting their original syntax is an empty replacement.
-                editor.overwrite(node.start, node.end, '')
-                break
-            case 'ExportNamedDeclaration':
-                editor.overwrite(node.start, node.end, renderImportedExports(node.specifiers, model))
-                break
-            case 'VariableDeclaration':
-                transformTopLevelVariables(editor, node, model.generatedNames.exportBinding, model.exportNamesByLocal)
-                break
-            case 'ClassDeclaration':
-                transformTopLevelClass(editor, node, model.generatedNames.exportBinding, model.exportNamesByLocal)
-                break
+/** Visit only binding positions. Computed keys and default expressions are evaluated by JavaScript;
+ * shorthand keys and anonymous initializers need their source names preserved when a target is redirected. */
+function visitBindingIdentifiers(
+    target: BindingTarget,
+    visit: BindingVisitor,
+    initializer?: Expression,
+    shorthand?: boolean
+): void {
+    switch (target.type) {
+        case 'Identifier':
+            visit(target, shorthand === true, initializer)
+            break
+        case 'AssignmentPattern':
+            visitBindingIdentifiers(
+                target.left,
+                visit,
+                target.left.start === target.start ? target.right : undefined,
+                shorthand
+            )
+            break
+        case 'RestElement':
+            visitBindingIdentifiers(target.argument, visit)
+            break
+        case 'ArrayPattern':
+            for (const element of target.elements) {
+                if (element) {
+                    visitBindingIdentifiers(element, visit)
+                }
+            }
+            break
+        case 'ObjectPattern':
+            for (const property of target.properties) {
+                if (property.type === 'Property') {
+                    visitBindingIdentifiers(property.value, visit, undefined, property.shorthand)
+                } else {
+                    visitBindingIdentifiers(property.argument, visit)
+                }
+            }
+            break
+    }
+}
+
+/** Index only the distinction the renderer needs: does a nested binding hide this module name?
+ * Collect declarations before editing, then activate each scope's names once in the rewrite walk. */
+function createModuleScopes() {
+    // Collection-only stacks identify lexical declarations and the function/static-block owner of var declarations.
+    const lexical: Node[] = []
+    const variable: Node[] = []
+    // A switch shares one case scope whose entry is *after* its discriminant, at the first case.
+    const entries = new WeakMap<Node, Set<string>>()
+    const exits = new WeakMap<Node, Set<string>>()
+    function declare(owner: Node | undefined, name: string): void {
+        if (!owner) {
+            return
+        }
+        const existing = exits.get(owner)
+        if (existing) {
+            existing.add(name)
+            return
+        }
+        const names = new Set([name])
+        exits.set(owner, names)
+        entries.set(owner.type === 'SwitchStatement' ? owner.cases[0]! : owner, names)
+    }
+    // The second walk only needs a nesting count per active name, not a lookup up the lexical scope chain.
+    const hidden = new Map<string, number>()
+    return {
+        collect(node: Node, parent: Node | null): void {
+            const enclosing = lexical[lexical.length - 1]
+            switch (node.type) {
+                case 'FunctionDeclaration':
+                case 'FunctionExpression':
+                case 'ArrowFunctionExpression':
+                    if (node.type !== 'ArrowFunctionExpression' && node.id) {
+                        declare(node.type === 'FunctionDeclaration' ? enclosing : node, node.id.name)
+                    }
+                    lexical.push(node)
+                    for (const param of node.params) {
+                        visitBindingIdentifiers(param, ({ name }) => declare(node, name))
+                    }
+                    break
+                case 'ClassDeclaration':
+                case 'ClassExpression':
+                    if (node.id) {
+                        if (node.type === 'ClassDeclaration') {
+                            declare(enclosing, node.id.name)
+                        }
+                        declare(node, node.id.name)
+                    }
+                    lexical.push(node)
+                    break
+                case 'BlockStatement':
+                    lexical.push(node)
+                    // Function-body vars do not shadow module references in parameter initializers.
+                    if (parent && isFunction(parent)) {
+                        variable.push(node)
+                    }
+                    break
+                case 'StaticBlock':
+                    lexical.push(node)
+                    variable.push(node)
+                    break
+                case 'CatchClause':
+                    lexical.push(node)
+                    if (node.param) {
+                        visitBindingIdentifiers(node.param, ({ name }) => declare(node, name))
+                    }
+                    break
+                case 'SwitchCase':
+                    if (parent?.type === 'SwitchStatement' && parent.cases[0] === node) {
+                        lexical.push(parent)
+                    }
+                    break
+                case 'ForStatement':
+                case 'ForOfStatement':
+                case 'ForInStatement':
+                    lexical.push(node)
+                    break
+                case 'VariableDeclaration': {
+                    const owner = node.kind === 'var' ? variable[variable.length - 1] : enclosing
+                    if (owner) {
+                        for (const decl of node.declarations) {
+                            visitBindingIdentifiers(decl.id, ({ name }) => declare(owner, name))
+                        }
+                    }
+                    break
+                }
+            }
+        },
+        close(node: Node): void {
+            if (lexical[lexical.length - 1] === node) {
+                lexical.pop()
+            }
+            if (variable[variable.length - 1] === node) {
+                variable.pop()
+            }
+        },
+        enter(node: Node): void {
+            const names = entries.get(node)
+            if (names) {
+                for (const name of names) {
+                    hidden.set(name, (hidden.get(name) ?? 0) + 1)
+                }
+            }
+        },
+        leave(node: Node): void {
+            const names = exits.get(node)
+            if (names) {
+                for (const name of names) {
+                    const count = hidden.get(name)!
+                    if (count === 1) {
+                        hidden.delete(name)
+                    } else {
+                        hidden.set(name, count - 1)
+                    }
+                }
+            }
+        },
+        isModule: (name: string) => !hidden.has(name)
+    }
+}
+
+/** Module bindings outlive execute(). Keep initialization distinct from PutValue and use JS's own assignment operators. */
+function createModuleBindings(editor: RolldownMagicString, model: ModuleModel) {
+    const { exportBinding, exportTargets, initializers, read, immutable } = model.generatedNames
+    // Per-transform journals intern one accessor per cell/use and reserve source identifiers already edited as targets.
+    const writes = new Map<string, { getter: boolean; check: boolean; immutable: boolean }>()
+    const inits = new Set<string>()
+    const checked = new Set<string>()
+    const targets = new WeakSet<Node>()
+    // Close wrappers on AST exit: a declarator, an assignment and an anonymous arrow can share an end offset.
+    const endings = new WeakMap<Node, string>()
+    function preserveName(expression: Expression, local: string): void {
+        if (isAnonymousDefinition(expression)) {
+            // A computed property restores NamedEvaluation (including __proto__) without creating an inner binding.
+            editor.prependRight(expression.start, `({[${JSON.stringify(local)}]:`)
+            endings.set(expression, `}).${local}`)
         }
     }
 
-    for (const { declaration, isForIterationBinding } of model.nestedHoistedVariables) {
-        transformNestedHoistedVariables(
-            editor,
-            declaration,
-            isForIterationBinding,
-            model.generatedNames.exportBinding,
-            model.exportNamesByLocal
-        )
+    function publish(local: string, value: string): string {
+        const names = model.exportNamesByLocal.get(local)
+        if (!names) {
+            return `${local}=${value}`
+        }
+        if (names.length === 1) {
+            return `${exportBinding}(${JSON.stringify(names[0])},${local}=${value})`
+        }
+        // SystemJS enumerates this packet and notifies importers once, after all aliases are current.
+        return `${local}=${value};${exportBinding}({__proto__:null,${names.map((name) => `[${JSON.stringify(name)}]:${value}`).join(',')}})`
+    }
+
+    function rewriteLeaf(
+        id: BindingIdentifier,
+        use: BindingUse,
+        earliest: number,
+        shorthand: boolean,
+        initializer: Expression | undefined
+    ): void {
+        const local = id.name
+        // Target identifiers (including unchanged declaration names) are never GetValue references.
+        targets.add(id)
+        const lexical = model.lexicals.get(local)
+        const check = lexical !== undefined && earliest < lexical.end
+        const constant = lexical?.immutable === true || model.importBindings.has(local)
+        const exported = model.exportNamesByLocal.has(local)
+        if (use === 'initialize') {
+            if (!exported) {
+                return
+            }
+            inits.add(local)
+        } else {
+            if ((!exported && !check && !constant) || !model.scopes.isModule(local)) {
+                return
+            }
+            const entry = writes.get(local) ?? { getter: false, check: false, immutable: constant }
+            entry.getter ||= use === 'read-write'
+            entry.check ||= check
+            writes.set(local, entry)
+            if (check) {
+                checked.add(local)
+            }
+        }
+        const table = use === 'initialize' ? initializers : exportTargets
+        editor.overwrite(id.start, id.end, `${shorthand ? `${local}:` : ''}${table}.${local}`)
+        if (initializer) {
+            preserveName(initializer, local)
+        }
+    }
+
+    return {
+        checked,
+        rewriteTarget(target: BindingTarget, use: BindingUse, earliest: number, initializer?: Expression): void {
+            visitBindingIdentifiers(
+                target,
+                (id, shorthand, init) => rewriteLeaf(id, use, earliest, shorthand, init),
+                initializer
+            )
+        },
+        initialization(node: Node, local: string, init: Expression | null): string {
+            const names = model.exportNamesByLocal.get(local)
+            const terminator = node.type === 'ClassDeclaration' ? ';' : ''
+            if (names?.length === 1 && model.scopes.isModule(local)) {
+                endings.set(node, `)${terminator}`)
+                return `${exportBinding}(${JSON.stringify(names[0])},`
+            }
+            if (terminator) {
+                endings.set(node, terminator)
+            }
+            if (!names || !model.scopes.isModule(local)) {
+                return ''
+            }
+            inits.add(local)
+            if (init) {
+                preserveName(init, local)
+            }
+            return `${initializers}.`
+        },
+        rewriteRead(id: BindingIdentifier, parent: Node | null, earliest: number): void {
+            const lexical = model.lexicals.get(id.name)
+            if (
+                !lexical ||
+                earliest >= lexical.end ||
+                targets.has(id) ||
+                parent?.type === 'ExportSpecifier' ||
+                // Exclude bound parameters in O(1) before reference classification can inspect their siblings.
+                !model.scopes.isModule(id.name) ||
+                !isReferenceIdentifier(id, parent)
+            ) {
+                return
+            }
+            checked.add(id.name)
+            // Parentheses keep `new C()`, direct calls and tags as value references, never accessor-method calls.
+            const key = parent?.type === 'Property' && parent.shorthand ? `${id.name}:` : ''
+            editor.overwrite(id.start, id.end, `${key}(${read}(${id.name}))`)
+        },
+        finishExpression(node: Node): void {
+            const suffix = endings.get(node)
+            if (suffix) {
+                editor.appendLeft(node.end, suffix)
+            }
+        },
+        renderAccessors(): string {
+            const writeProperties = [...writes].map(([local, entry]) => {
+                const get = entry.getter ? `get ${local}(){return ${entry.check ? `${read}(${local})` : local}},` : ''
+                const check = entry.check ? `${read}(${local});` : ''
+                const set = entry.immutable ? `${immutable}()` : publish(local, exportTargets)
+                return `${get}set ${local}(${exportTargets}){${check}${set}}`
+            })
+            const writeTable = writeProperties.length ? `var ${exportTargets}={${writeProperties.join(',')}};` : ''
+            const initTable = inits.size
+                ? `var ${initializers}={${[...inits].map((local) => `set ${local}(${initializers}){${publish(local, initializers)}}`).join(',')}};`
+                : ''
+            return writeTable + initTable
+        },
+        renderGuards(): string {
+            // The private read function doubles as the sentinel: it cannot occur as an authored module value.
+            const check = checked.size
+                ? `function ${read}(v){if(v===${read})throw new ReferenceError("Cannot access binding before initialization");return v}`
+                : ''
+            const fail = [...writes.values()].some((entry) => entry.immutable)
+                ? `function ${immutable}(){throw new TypeError("Assignment to constant binding")}`
+                : ''
+            return check + fail
+        }
     }
 }
 
-/** Changes module variables into assignments to declaration-scope cells shared with setters and hoisted functions. */
-function transformTopLevelVariables(
-    editor: SourceEditor,
-    declaration: VariableDeclaration,
-    exportBinding: string,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>
-): void {
-    // ESTree variable declarations always contain at least one declarator.
-    const first = declaration.declarations[0] as VariableDeclaration['declarations'][number]
-
-    // `const value = init` becomes `(value = init)`: the declaration cell itself is emitted once in the registration scope.
-    editor.overwrite(declaration.start, first.start, '(')
-    editor.appendLeft(statementTerminatorStart(editor.original, declaration.end), ')')
-    transformVariableInitializers(editor, declaration, exportBinding, exportNamesByLocal)
+function isAnonymousDefinition(expression: Expression): boolean {
+    if (expression.type === 'ParenthesizedExpression') {
+        return isAnonymousDefinition(expression.expression)
+    }
+    return (
+        expression.type === 'ArrowFunctionExpression' ||
+        ((expression.type === 'ClassExpression' || expression.type === 'FunctionExpression') && !expression.id)
+    )
 }
 
-/** Hoists module-scoped var declarations nested in statements without changing their control-flow position. */
-function transformNestedHoistedVariables(
-    editor: SourceEditor,
-    declaration: VariableDeclaration,
-    isForIterationBinding: boolean,
-    exportBinding: string,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>
-): void {
-    // ESTree variable declarations always contain at least one declarator.
-    const first = declaration.declarations[0] as VariableDeclaration['declarations'][number]
+type ModuleBindings = ReturnType<typeof createModuleBindings>
 
-    editor.overwrite(declaration.start, first.start, isForIterationBinding ? '' : '(')
-    if (!isForIterationBinding) editor.appendLeft(statementTerminatorStart(editor.original, declaration.end), ')')
-    transformVariableInitializers(editor, declaration, exportBinding, exportNamesByLocal)
+/** Rewrite the module declaration in its enclosing scope, before entering any class-name scope. */
+function rewriteModuleStatement(node: Node, editor: RolldownMagicString, bindings: ModuleBindings): void {
+    switch (node.type) {
+        case 'ImportDeclaration':
+        case 'ExportNamedDeclaration':
+            // Import/export lists describe link-time bindings; neither is an executable statement.
+            editor.overwrite(node.start, node.end, '')
+            break
+        case 'ClassDeclaration': {
+            const local = node.id!.name
+            const prefix = bindings.initialization(node, local, null)
+            editor.prependRight(node.start, `;${prefix}${local}=`)
+            break
+        }
+    }
 }
 
-/** Publishes initialized exported cells at the exact initializer evaluation point. */
-function transformVariableInitializers(
-    editor: SourceEditor,
+/** Replace declaration syntax with initialization, keeping each declarator at its original evaluation point. */
+function transformVariables(
+    editor: RolldownMagicString,
     declaration: VariableDeclaration,
-    exportBinding: string,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>
+    iteration: boolean,
+    bindings: ModuleBindings
 ): void {
+    const first = declaration.declarations[0]!
+    editor.overwrite(declaration.start, first.start, iteration ? '' : 'void (')
     for (const declarator of declaration.declarations) {
-        if (!declarator.init) continue
-        const exportedBindings = bindingNames(declarator.id).flatMap((name) =>
-            (exportNamesByLocal.get(name) ?? []).map((exported) => ({ exported, local: name }))
-        )
-        if (exportedBindings.length === 0) continue
-
-        if (declarator.id.type === 'Identifier') {
-            // Nested calls publish every alias while preserving the initializer's completion value.
-            // exportedBindings above proves this identifier owns at least one public alias.
-            const names = exportNamesByLocal.get(declarator.id.name) as readonly string[]
-            editor.prependLeft(declarator.start, exportExpressionPrefix(exportBinding, names, ''))
-            editor.appendRight(declarator.end, exportExpressionSuffix(names))
+        const { id, init } = declarator
+        if (iteration || id.type !== 'Identifier') {
+            bindings.rewriteTarget(id, declaration.kind === 'var' ? 'write' : 'initialize', declaration.start)
             continue
         }
-
-        editor.prependLeft(declarator.start, '(')
-        editor.appendRight(
-            declarator.end,
-            `,${exportedBindings.map(({ exported, local }) => exportCall(exportBinding, exported, local)).join(',')})`
-        )
+        if (!init && declaration.kind === 'var') {
+            continue
+        }
+        // A bare lexical initializes to undefined here; a bare var does not write again.
+        if (!init) {
+            editor.appendLeft(id.end, '=void 0')
+        }
+        const prefix = bindings.initialization(declarator, id.name, init)
+        if (prefix) {
+            editor.prependRight(id.start, prefix)
+        }
     }
 }
 
-/** Turns a class declaration into the execute-time assignment required by cyclic SystemJS linking. */
-function transformTopLevelClass(
-    editor: SourceEditor,
-    declaration: Class,
-    exportBinding: string,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>
+/** A hoisted function may run during linking. Other top-level statements and the closures they create
+ * cannot run before the preceding module declarations have executed. */
+function rewriteModule(
+    editor: RolldownMagicString,
+    model: ModuleModel,
+    options: TransformSystemJsOptions,
+    bindings: ModuleBindings
 ): void {
-    // Anonymous classes can occur only in default exports, which analysis rejects before this pass.
-    const identifier = declaration.id as NonNullable<typeof declaration.id>
-    const names = exportNamesByLocal.get(identifier.name) ?? []
-    editor.prependLeft(declaration.start, exportExpressionPrefix(exportBinding, names, `${identifier.name}=`))
-    editor.appendRight(declaration.end, exportExpressionSuffix(names))
-}
-
-/** Rewrites expression-level module semantics in one scope-aware O(n) traversal. */
-function applyExpressionEdits(editor: SourceEditor, model: ModuleModel, options: TransformSystemJsOptions): void {
-    const scopes = model.scopes
-    // Function and class depth are mutable traversal cursors used only to identify lexical module `this` and top-level await.
+    // Walk-local cursors track the earliest evaluation point and the lexical-this boundary.
+    let earliest = 0
     let thisBoundaryDepth = 0
-
     walk(model.program, {
-        scopeTracker: scopes,
-        enter(node) {
-            if (isThisBoundary(node)) thisBoundaryDepth += 1
-
+        enter(node, parent) {
+            if (parent?.type === 'Program') {
+                earliest = node.type === 'FunctionDeclaration' ? 0 : node.start
+                rewriteModuleStatement(node, editor, bindings)
+            }
+            model.scopes.enter(node)
+            if (isThisBoundary(node)) {
+                thisBoundaryDepth += 1
+            }
             switch (node.type) {
+                case 'VariableDeclaration': {
+                    const iteration = model.moduleVariables.get(node)
+                    if (iteration !== undefined) {
+                        transformVariables(editor, node, iteration, bindings)
+                    }
+                    break
+                }
                 case 'ImportExpression':
-                    // SystemJS owns dynamic loading; only string literals are canonicalized at build time.
-                    if (node.options || node.phase)
+                    if (node.options || node.phase) {
                         throw unsupported(options.filename, 'dynamic import options or phases')
+                    }
                     editor.overwrite(node.start, node.source.start, `${model.generatedNames.context}.import(`)
                     if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
                         editor.overwrite(
@@ -441,171 +695,142 @@ function applyExpressionEdits(editor: SourceEditor, model: ModuleModel, options:
                     }
                     break
                 case 'ThisExpression':
-                    // ESM top-level `this` is undefined. Arrow functions inherit it, while normal functions/classes do not.
-                    if (thisBoundaryDepth === 0) editor.overwrite(node.start, node.end, 'void 0')
+                    if (thisBoundaryDepth === 0) {
+                        editor.overwrite(node.start, node.end, 'void 0')
+                    }
                     break
-                case 'AssignmentExpression':
-                    transformAssignment(editor, node.left, node.start, node.end, scopes, model, options.filename)
+                case 'AssignmentExpression': {
+                    const named =
+                        node.left.start === node.start &&
+                        (node.operator === '=' ||
+                            node.operator === '&&=' ||
+                            node.operator === '||=' ||
+                            node.operator === '??=')
+                    bindings.rewriteTarget(
+                        node.left,
+                        node.operator === '=' ? 'write' : 'read-write',
+                        earliest,
+                        named ? node.right : undefined
+                    )
                     break
+                }
                 case 'UpdateExpression':
-                    transformUpdate(editor, node, scopes, model)
+                    if (node.argument.type === 'Identifier') {
+                        bindings.rewriteTarget(node.argument, 'read-write', earliest)
+                    }
                     break
                 case 'ForInStatement':
                 case 'ForOfStatement':
                     if (node.left.type !== 'VariableDeclaration') {
-                        requireNoExportedPattern(node.left, scopes, model.exportNamesByLocal, options.filename)
+                        bindings.rewriteTarget(node.left, 'write', earliest)
                     }
+                    break
+                case 'Identifier':
+                    bindings.rewriteRead(node, parent, earliest)
                     break
             }
         },
-        leave(node) {
-            if (isThisBoundary(node)) thisBoundaryDepth -= 1
+        leave(node, parent) {
+            model.scopes.leave(node)
+            if (node.type === 'VariableDeclaration' && model.moduleVariables.get(node) === false) {
+                const end = statementTerminatorStart(options.code, node.end)
+                const needsTerminator = end === node.end && !(parent?.type === 'ForStatement' && parent.init === node)
+                editor.appendLeft(end, needsTerminator ? ');' : ')')
+            }
+            bindings.finishExpression(node)
+            if (isThisBoundary(node)) {
+                thisBoundaryDepth -= 1
+            }
         }
     })
 }
 
-/** Wraps one assignment when its target is an exported root binding. */
-function transformAssignment(
-    editor: SourceEditor,
-    target: AssignmentTarget,
-    start: number,
-    end: number,
-    scopes: ScopeTracker,
-    model: ModuleModel,
-    filename: string
-): void {
-    if (target.type === 'Identifier') {
-        const names = exportedRootNames(target.name, scopes, model.exportNamesByLocal)
-        if (names.length === 0) return
-        editor.prependLeft(start, exportExpressionPrefix(model.generatedNames.exportBinding, names, ''))
-        editor.appendRight(end, exportExpressionSuffix(names))
-        return
-    }
-
-    requireNoExportedPattern(target, scopes, model.exportNamesByLocal, filename)
-}
-
-/** Preserves prefix and postfix update values while publishing the next live binding. */
-function transformUpdate(
-    editor: SourceEditor,
-    update: Extract<Node, { type: 'UpdateExpression' }>,
-    scopes: ScopeTracker,
-    model: ModuleModel
-): void {
-    if (update.argument.type !== 'Identifier') return
-    const names = exportedRootNames(update.argument.name, scopes, model.exportNamesByLocal)
-    if (names.length === 0) return
-
-    if (update.prefix) {
-        editor.prependLeft(update.start, exportExpressionPrefix(model.generatedNames.exportBinding, names, ''))
-        editor.appendRight(update.end, exportExpressionSuffix(names))
-        return
-    }
-
-    // A postfix expression must return the old value, so publish the computed next cell before evaluating the original update.
-    const nextValue = `+${update.argument.name}${update.operator[0]}1`
-    editor.prependLeft(
-        update.start,
-        `(${nestedExportExpression(model.generatedNames.exportBinding, names, nextValue)},`
-    )
-    editor.appendRight(update.end, ')')
-}
-
-/** Fails rather than silently changing the completion value of an exported destructuring assignment. */
-function requireNoExportedPattern(
-    target: AssignmentTarget,
-    scopes: ScopeTracker,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>,
-    filename: string
-): void {
-    const exported = assignmentNames(target).filter(
-        (name) => exportedRootNames(name, scopes, exportNamesByLocal).length > 0
-    )
-    if (exported.length > 0) {
-        throw unsupported(filename, `destructuring write to exported binding ${JSON.stringify(exported[0])}`)
-    }
-}
-
 type RegistrationShell = Readonly<{ prefix: string; suffix: string }>
 
-/** Compiles one edit plan, then renders hoisted functions and the complementary body as non-mutating views. */
-function assembleUnmappedRegistration(
-    editor: StringEditor,
-    model: ModuleModel,
-    options: TransformSystemJsOptions
-): string {
-    const shell = createRegistrationShell(model, options)
-    const plan = editor.compile()
-    const hoistedFunctions = model.functions
-        .map((declaration) => plan.render(declaration.start, declaration.end))
-        .join('')
-    // Rolldown region comments may end at EOF; the closing registration must begin on its own line.
-    return `${shell.prefix}${plan.renderOutside(model.functions)}\n}};${hoistedFunctions}${shell.suffix}`
-}
-
-/** Places mapped hoisted functions after the declaration return while retaining every original source segment. */
-function assembleMappedRegistration(
+/** Keep hoisted declarations in source order. Move the intervening execute-body ranges before the first function. */
+function assembleRegistration(
     editor: RolldownMagicString,
-    model: ModuleModel,
-    options: TransformSystemJsOptions
+    functions: readonly OxcFunction[],
+    shell: RegistrationShell,
+    end: number
 ): void {
-    const shell = createRegistrationShell(model, options)
-    // Relocation preserves source-map ownership for large hoisted function bodies when callers explicitly request maps.
-    for (const declaration of model.functions) editor.move(declaration.start, declaration.end, editor.original.length)
-
+    // Close execute on its own line, even when the final body segment ends with a line comment.
+    const closeExecute = '\n}};'
+    const first = functions[0]
+    if (first) {
+        // Each nonempty gap lies strictly after our fixed destination, including when the last function ends at EOF.
+        for (const [index, declaration] of functions.entries()) {
+            const gapEnd = functions[index + 1]?.start ?? end
+            if (declaration.end < gapEnd) {
+                editor.move(declaration.end, gapEnd, first.start)
+            }
+        }
+        editor.prependRight(first.start, closeExecute)
+    } else {
+        editor.append(closeExecute)
+    }
     editor.prepend(shell.prefix)
-    // Keep the generated closing boundary outside a trailing source line comment.
-    editor.prependLeft(editor.original.length, '\n}};')
     editor.append(shell.suffix)
 }
 
-/** Creates the generated registration boundary shared by mapped and unmapped rendering. */
-function createRegistrationShell(model: ModuleModel, options: TransformSystemJsOptions): RegistrationShell {
+/** Creates the declaration and execution boundaries of the registration. */
+function createRegistrationShell(
+    model: ModuleModel,
+    options: TransformSystemJsOptions,
+    bindings: ModuleBindings
+): RegistrationShell {
     const dependencies = model.dependencies.map((dependency) => options.resolveReference(dependency.source, 'static'))
-    const setters = model.dependencies.map((dependency, index) => renderSetter(dependency, index, model.generatedNames))
+    const setters = model.dependencies.map((dependency) => renderSetter(dependency, model))
     const functionNames = new Set(
         model.functions.map((declaration) => (declaration.id as NonNullable<typeof declaration.id>).name)
     )
     const earlyExports = renderEarlyExports(model, functionNames)
     // Functions declare their own registration-scope bindings; only the remaining cells need var declarations.
     const variables = [...model.outerBindings].filter((name) => !functionNames.has(name))
-    const declarations = variables.length > 0 ? `var ${variables.join(',')};` : ''
+    const cells = variables.map((name) => (bindings.checked.has(name) ? `${name}=${model.generatedNames.read}` : name))
+    const helpers = bindings.renderGuards() + renderForwardTracker(model)
+    // Generated helpers use host builtins; authored cells (including Object and Error constructors) live in the block.
+    const declarations = cells.length > 0 ? `${helpers ? 'let' : 'var'} ${cells.join(',')};` : ''
+    const scopeStart = helpers ? `${helpers}{` : ''
+    const scopeEnd = helpers ? '}' : ''
+    const exportTargets = bindings.renderAccessors()
     const execute = model.hasTopLevelAwait ? 'async function' : 'function'
     // Imports, hoisted cells, and cyclically visible exports belong to declaration/link time. Original executable statements
     // remain inside execute(), which becomes async only when the module itself owns a top-level await.
-    const declarationStart = `function(${model.generatedNames.exportBinding},${model.generatedNames.context}){"use strict";${declarations}${earlyExports}return {setters:[${setters.join(',')}],execute:${execute}(){`
+    const declarationStart = `function(${model.generatedNames.exportBinding},${model.generatedNames.context}){"use strict";${scopeStart}${declarations}${exportTargets}${earlyExports}return {setters:[${setters.join(',')}],execute:${execute}(){`
 
     return options.format === 'system-register'
         ? {
               prefix: `System.register(${JSON.stringify(dependencies)},${declarationStart}`,
-              suffix: '})'
+              suffix: `${scopeEnd}})`
           }
         : {
               prefix: `module.exports=[${JSON.stringify(dependencies)},${declarationStart}`,
-              suffix: '}]'
+              suffix: `${scopeEnd}}]`
           }
 }
 
-/** Produces declaration-time exports for functions and uninitialized variables, matching cyclic ESM availability. */
+/** Publish hoisted declarations at link time; lexical initialization belongs to execute. */
 function renderEarlyExports(model: ModuleModel, functionNames: ReadonlySet<string>): string {
     const entries: Array<Readonly<{ exported: string; value: string }>> = []
 
     for (const [local, exportedNames] of model.exportNamesByLocal) {
-        if (!functionNames.has(local)) continue
-        for (const exported of exportedNames) entries.push({ exported, value: local })
+        if (!functionNames.has(local)) {
+            continue
+        }
+        for (const exported of exportedNames) {
+            entries.push({ exported, value: local })
+        }
     }
-    for (const declaration of model.moduleVariables) {
-        for (const declarator of declaration.declarations) {
-            if (declarator.init) continue
-            for (const local of bindingNames(declarator.id)) {
-                for (const exported of model.exportNamesByLocal.get(local) ?? []) {
-                    entries.push({ exported, value: 'void 0' })
-                }
-            }
+    for (const local of model.bareVariables) {
+        for (const exported of model.exportNamesByLocal.get(local) ?? []) {
+            entries.push({ exported, value: 'void 0' })
         }
     }
 
-    if (entries.length === 0) return ''
+    if (entries.length === 0) {
+        return ''
+    }
     if (entries.length === 1) {
         const [entry] = entries
         return exportCallWith(model.generatedNames.exportBinding, entry.exported, entry.value)
@@ -615,73 +840,58 @@ function renderEarlyExports(model: ModuleModel, functionNames: ReadonlySet<strin
     return `${model.generatedNames.exportBinding}({${properties}});`
 }
 
-/** Keeps Babel's execute-time publication point for imported locals named by a final export list. */
-function renderImportedExports(specifiers: readonly ExportSpecifier[], model: ModuleModel): string {
-    return specifiers
-        .filter((specifier) => model.importBindings.has(moduleExportName(specifier.local)))
-        .map((specifier) => {
-            const local = moduleExportName(specifier.local)
-            return exportCallWith(model.generatedNames.exportBinding, moduleExportName(specifier.exported), local)
-        })
-        .join('')
+/** A notification carries a full namespace, not a binding delta. Track the last publication per forwarded local,
+ * using key presence for initialization and SameValue for subsequent writes. Commit before calling any importer. */
+function renderForwardTracker(model: ModuleModel): string {
+    const { publishedImports, updateImport } = model.generatedNames
+    for (const local of model.exportNamesByLocal.keys()) {
+        if (model.importBindings.has(local)) {
+            return `var ${publishedImports}={__proto__:null};function ${updateImport}(k,v){if(k in ${publishedImports}&&Object.is(${publishedImports}[k],v))return false;${publishedImports}[k]=v;return true}`
+        }
+    }
+    return ''
 }
 
-/** Creates one dependency setter with the import cells consumed by execute-time code. */
-function renderSetter(dependency: MutableDependency, index: number, names: GeneratedNames): string {
-    const moduleName = `${names.dependencyPrefix}${index}`
-    const statements = dependency.imports.flatMap((binding) => {
-        const importedValue = binding.imported === null ? moduleName : memberExpression(moduleName, binding.imported)
-        return [`${binding.local}=${importedValue};`]
+/** Each setter consumes one dependency notification. Refresh all local cells before notifying downstream importers. */
+function renderSetter(dependency: MutableDependency, model: ModuleModel): string {
+    const { dependencyParameter: ns, exportBinding, forwardedExports, updateImport } = model.generatedNames
+    const assignments = dependency.imports.map(
+        ({ imported, local }) => `${local}=${imported === null ? ns : memberExpression(ns, imported)};`
+    )
+    const forwards = dependency.imports.flatMap(({ imported, local }) => {
+        const aliases = model.exportNamesByLocal.get(local)
+        return aliases ? [{ imported, local, aliases }] : []
     })
-    return `function(${moduleName}){${statements.join('')}}`
+    // Namespace imports are available whenever the setter runs; named imports may still be absent during linking.
+    const changed = (imported: string | null, local: string): string => {
+        const present = imported === null ? '' : `${JSON.stringify(imported)} in ${ns}&&`
+        return `${present}${updateImport}(${JSON.stringify(local)},${local})`
+    }
+    if (forwards.length === 1 && forwards[0].aliases.length === 1) {
+        const { imported, local, aliases } = forwards[0]
+        assignments.push(`if(${changed(imported, local)}){${exportCallWith(exportBinding, aliases[0], local)}}`)
+    } else if (forwards.length > 0) {
+        // Allocate a packet only for a nonempty delta. All its bindings are current before a reentrant notification.
+        assignments.push(`var ${forwardedExports};`)
+        for (const { imported, local, aliases } of forwards) {
+            const properties = aliases.map((name) => `${memberExpression(forwardedExports, name)}=${local};`).join('')
+            assignments.push(
+                `if(${changed(imported, local)}){if(!${forwardedExports})${forwardedExports}={__proto__:null};${properties}}`
+            )
+        }
+        assignments.push(`if(${forwardedExports})${exportBinding}(${forwardedExports});`)
+    }
+    return `function(${ns}){${assignments.join('')}}`
 }
 
-/** Selects aliases only when the current traversal reference resolves to the root module declaration. */
-function exportedRootNames(
-    local: string,
-    scopes: ScopeTracker,
-    exportNamesByLocal: ReadonlyMap<string, readonly string[]>
-): readonly string[] {
-    const names = exportNamesByLocal.get(local) ?? []
-    if (names.length === 0) return names
-    const declaration = scopes.getDeclaration(local)
-    return declaration?.scope === '' ? names : []
-}
-
-/** Builds the opening calls around an expression that follows directly in the original source. */
-function exportExpressionPrefix(exportBinding: string, names: readonly string[], expressionPrefix: string): string {
-    if (names.length === 0) return expressionPrefix
-    return names.reduce((prefix, exported) => `${exportCallPrefix(exportBinding, exported)}${prefix}`, expressionPrefix)
-}
-
-/** Closes nested export calls opened by exportExpressionPrefix. */
-function exportExpressionSuffix(names: readonly string[]): string {
-    return ')'.repeat(names.length)
-}
-
-/** Renders nested export calls around a generated expression. */
-function nestedExportExpression(exportBinding: string, names: readonly string[], expression: string): string {
-    return names.reduce((value, exported) => `${exportCallPrefix(exportBinding, exported)}${value})`, expression)
-}
-
-/** Opens an export notification around an original expression whose source text follows. */
-function exportCallPrefix(exportBinding: string, exported: string): string {
-    return `${exportBinding}(${JSON.stringify(exported)},`
-}
-
-/** Emits an export notification expression without imposing statement boundaries. */
-function exportCall(exportBinding: string, exported: string, value: string): string {
-    return `${exportBinding}(${JSON.stringify(exported)},${value})`
-}
-
-/** Emits a complete export notification statement. */
+/** Emits a declaration/link-time export notification. */
 function exportCallWith(exportBinding: string, exported: string, value: string): string {
     return `${exportBinding}(${JSON.stringify(exported)},${value});`
 }
 
 /** Creates collision-free identifiers without requiring Babel's scope allocator. */
-function createGeneratedNames(identifierNames: ReadonlySet<string>, dependencyCount: number): GeneratedNames {
-    // The three fixed helper-name families are disjoint, so only authored identifiers can collide with generated names.
+function createGeneratedNames(identifierNames: ReadonlySet<string>) {
+    // The fixed helper-name families are disjoint, so only authored identifiers can collide with generated names.
     // Read the collected names directly: neither copying the set nor reserving generated names serves a later lookup.
     const take = (base: string): string => {
         // The suffix cursor advances only on an actual source collision and never escapes this allocation call.
@@ -694,28 +904,18 @@ function createGeneratedNames(identifierNames: ReadonlySet<string>, dependencyCo
         return candidate
     }
 
-    const takeDependencyPrefix = (base: string): string => {
-        // These local cursors try prefixes against concrete setter arguments, not just the possibly collision-free base.
-        let suffix = 0
-        let candidate = base
-        while (true) {
-            // This per-prefix cursor stops at the first collision without materializing a dependency-name array.
-            let index = 0
-            while (index < dependencyCount && !identifierNames.has(`${candidate}${index}`)) {
-                index += 1
-            }
-            if (index === dependencyCount) {
-                return candidate
-            }
-            suffix += 1
-            candidate = `${base}${suffix}`
-        }
-    }
-
     return {
         context: take('__systemContext'),
         exportBinding: take('__systemExport'),
-        dependencyPrefix: takeDependencyPrefix('__systemDependency')
+        exportTargets: take('__systemTargets'),
+        initializers: take('__systemInit'),
+        immutable: take('__systemImmutable'),
+        read: take('__systemRead'),
+        // Setters are sibling functions. One source-safe parameter name works for every dependency.
+        dependencyParameter: take('__systemDependency'),
+        forwardedExports: take('__systemForwarded'),
+        publishedImports: take('__systemPublished'),
+        updateImport: take('__systemUpdateImport')
     }
 }
 
@@ -727,38 +927,6 @@ function moduleExportName(name: ModuleExportName): string {
 /** Uses dot access only when the imported name is a valid identifier. */
 function memberExpression(object: string, property: string): string {
     return /^[$A-Z_a-z][$\w]*$/.test(property) ? `${object}.${property}` : `${object}[${JSON.stringify(property)}]`
-}
-
-function bindingNamesFromDeclaration(declaration: VariableDeclaration): string[] {
-    return declaration.declarations.flatMap((declarator) => bindingNames(declarator.id))
-}
-
-function bindingNames(pattern: BindingPattern): string[] {
-    return patternNames(pattern)
-}
-
-function assignmentNames(pattern: AssignmentTarget): string[] {
-    return patternNames(pattern)
-}
-
-/** Extracts identifiers from binding and assignment patterns without treating computed keys as targets. */
-function patternNames(pattern: Node): string[] {
-    switch (pattern.type) {
-        case 'Identifier':
-            return [pattern.name]
-        case 'AssignmentPattern':
-            return patternNames(pattern.left)
-        case 'ArrayPattern':
-            return pattern.elements.flatMap((element) => (element ? patternNames(element) : []))
-        case 'ObjectPattern':
-            return pattern.properties.flatMap((property) =>
-                property.type === 'Property' ? patternNames(property.value) : patternNames(property.argument)
-            )
-        case 'RestElement':
-            return patternNames(pattern.argument)
-        default:
-            return []
-    }
 }
 
 function isFunction(node: Node): node is OxcFunction | Extract<Node, { type: 'ArrowFunctionExpression' }> {
@@ -780,11 +948,6 @@ function isThisBoundary(node: Node): boolean {
         node.type === 'ClassDeclaration' ||
         node.type === 'ClassExpression'
     )
-}
-
-/** Babel rejects direct eval for SystemJS because renaming declaration cells cannot update evaluated source. */
-function requireNoDirectEval(hasDirectEval: boolean, filename: string): void {
-    if (hasDirectEval) throw unsupported(filename, 'direct eval')
 }
 
 function requireSupportedVariableKind(declaration: VariableDeclaration, filename: string): void {
