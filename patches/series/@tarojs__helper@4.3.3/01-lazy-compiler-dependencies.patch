@@ -1,0 +1,53 @@
+diff --git a/dist/esbuild/index.js b/dist/esbuild/index.js
+index 797cc433d82f3a55bf8f8a6bc417ab69cf9e14ed..e8b0c7413aad5ec94277db140fb17dc1d9ae433a 100644
+--- a/dist/esbuild/index.js
++++ b/dist/esbuild/index.js
+@@ -17,10 +17,10 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
+     return (mod && mod.__esModule) ? mod : { "default": mod };
+ };
+ Object.defineProperty(exports, "__esModule", { value: true });
+-exports.esbuild = exports.requireWithEsbuild = exports.defaultEsbuildLoader = void 0;
+-const core_1 = require("@swc/core");
+-const esbuild_1 = __importDefault(require("esbuild"));
+-exports.esbuild = esbuild_1.default;
++exports.requireWithEsbuild = exports.defaultEsbuildLoader = void 0;
++// Keep importing Taro's template helpers independent of its config compiler.
++const loadEsbuild = () => __importDefault(require("esbuild")).default;
++Object.defineProperty(exports, "esbuild", { enumerable: true, get: loadEsbuild });
+ const lodash_1 = require("lodash");
+ const require_from_string_1 = __importDefault(require("require-from-string"));
+ const constants_1 = require("../constants");
+@@ -32,7 +32,7 @@ exports.defaultEsbuildLoader = {
+ };
+ /** 基于 esbuild 的 require 实现 */
+ function requireWithEsbuild(id, { customConfig = {}, customSwcConfig = {}, cwd = process.cwd() } = {}) {
+-    const { outputFiles = [] } = esbuild_1.default.buildSync((0, lodash_1.defaults)((0, lodash_1.omit)(customConfig, ['alias', 'define', 'loader', 'plugins']), {
++    const { outputFiles = [] } = loadEsbuild().buildSync((0, lodash_1.defaults)((0, lodash_1.omit)(customConfig, ['alias', 'define', 'loader', 'plugins']), {
+         platform: 'node',
+         absWorkingDir: cwd,
+         bundle: true,
+@@ -50,7 +50,8 @@ function requireWithEsbuild(id, { customConfig = {}, customSwcConfig = {}, cwd =
+         write: false,
+     }));
+     // Note: esbuild.buildSync 模式下不支持引入插件，所以这里需要手动转换
+-    const { code = '' } = (0, core_1.transformSync)(outputFiles[0].text, (0, lodash_1.defaults)(customSwcConfig, {
++    const { transformSync } = require("@swc/core");
++    const { code = '' } = transformSync(outputFiles[0].text, (0, lodash_1.defaults)(customSwcConfig, {
+         jsc: { target: 'es2015' },
+     }));
+     return (0, require_from_string_1.default)(code, id);
+diff --git a/dist/index.js b/dist/index.js
+index 5f62920fe7fdea5ef5c189de99e28af7e7afa27e..589fe93fb1630062e1e47bdb1d3e14df52669a88 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -29,8 +29,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
+     return (mod && mod.__esModule) ? mod : { "default": mod };
+ };
+ Object.defineProperty(exports, "__esModule", { value: true });
+-exports.createSwcRegister = exports.npm = exports.injectDefineConfigHeader = exports.createDebug = exports.chokidar = exports.swc = void 0;
+-exports.swc = __importStar(require("@swc/core"));
++exports.createSwcRegister = exports.npm = exports.injectDefineConfigHeader = exports.createDebug = exports.chokidar = void 0;
++Object.defineProperty(exports, "swc", { enumerable: true, get: () => __importStar(require("@swc/core")) });
+ exports.chokidar = __importStar(require("chokidar"));
+ const createDebug = (id) => require('debug')(id);
+ exports.createDebug = createDebug;
