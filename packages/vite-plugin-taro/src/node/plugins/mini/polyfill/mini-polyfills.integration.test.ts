@@ -12,7 +12,6 @@ import type { VptOptions } from '../../../../options.ts'
 import { interpreterServerEvent } from '../../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createMemoryBuildProject } from '../../../tests/create-memory-build-project.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
 import { packageRequire } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
 import { classifyMiniModule, miniPolyfillsId, rolldownRuntimeId, vptGlobalBindingId } from '../module/module.ts'
@@ -25,6 +24,10 @@ const coreJsRoot = `${normalizePath(path.dirname(packageRequire.resolve('core-js
 const optionalPolyfills = ['web.url', 'es.array.at']
 const miniTargets = ['wx', 'zfb', 'tt'] as const
 
+function renderPageSource(marker: string): string {
+    return `export default function Home() { return ${JSON.stringify(marker)} }`
+}
+
 /** Captures public build/server output; only patch probes materialize an editable page for the real watcher. */
 async function compileFixture(
     target: MiniTarget,
@@ -32,7 +35,7 @@ async function compileFixture(
     polyfills: readonly string[],
     onDevReady?: (chunks: readonly NativeFile[], root: string) => Promise<void>
 ): Promise<readonly NativeFile[]> {
-    const pageSource = 'export default function Home() { return null }'
+    const pageSource = renderPageSource('refreshed page 0')
     const files = {
         'src/probe.ts': `
             import { document as taroDocument } from 'vite-plugin-taro-runtime/runtime/mini'
@@ -662,10 +665,8 @@ for (const target of miniTargets) {
                 // Both cold and patched Refresh boundaries must arm their next accept callback in a microtask.
                 await Promise.resolve()
                 const marker = `refreshed page ${seq}`
-                await publishSourceGeneration(
-                    pagePath,
-                    `export default function Home() { return ${JSON.stringify(marker)} }`
-                )
+                // Equal-length, in-place edits keep the same file watched across both refreshes on Windows.
+                await writeFile(pagePath, renderPageSource(marker), { flag: 'r+' })
                 const source = await waitForPatchSource(patchesPath, marker)
                 assert.match(source, /validateRefreshBoundaryAndEnqueueUpdate/)
                 assert.doesNotMatch(source, /vpt\.fake\.global|common\/vpt-global\.js/)
