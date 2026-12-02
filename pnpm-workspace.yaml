@@ -23,7 +23,7 @@ overrides:
   'sass>@parcel/watcher': '-'
   # c8's test-exclude needs patched glob and minimatch majors for coverage file selection.
   'test-exclude@8.0.0>glob': 14.0.7
-  'test-exclude@8.0.0>minimatch': 11.0.9
+  'test-exclude@8.0.0>minimatch': 11.0.10
   # Taro references Rollup only from declarations; VPT's runtime and build pipeline use Rolldown.
   '@tarojs/runner-utils@4.3.3>rollup': '-'
   # The runtime build copies H5 APIs and metadata, never the upstream Babel-based compiler entry.
