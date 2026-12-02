@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -9,6 +9,7 @@ import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { normalizePath } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
+import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
 import type { PatchUpdate } from '../dev/hmr-protocol.ts'
 import { vptGlobalBindingId, vptGlobalOutputPath } from '../module/module.ts'
 import { renderNative } from '../render/native.ts'
@@ -172,9 +173,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
         return fixture
     })
 
-    // Atomic replacement exposes one complete source generation to the actual native watcher.
-    await writeFile(`${entry}.tmp`, moduleSource(2))
-    await rename(`${entry}.tmp`, entry)
+    await publishSourceGeneration(entry, moduleSource(2))
     const deadline = Date.now() + 10_000
     while (patches.length === 0) {
         assert.deepEqual(failures, [])

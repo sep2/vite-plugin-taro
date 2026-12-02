@@ -6,12 +6,14 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
-import { type HmrInfo, runtimeReportEvent } from '../../../runtime/mini/dev/hmr-protocol.ts'
+import type { HmrInfo } from '../../../runtime/mini/dev/hmr-protocol.ts'
 import {
     type InterpreterServerMessage,
     interpreterServerEvent
 } from '../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
+import { publishSourceGeneration } from '../../tests/publish-source-generation.ts'
+import { sendRuntimeReport } from '../../tests/send-runtime-report.ts'
 import vpt from '../../vpt.ts'
 
 test('builds and exchanges Taobao interpreter patches without a WebSocket subprotocol', {
@@ -64,19 +66,13 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
         const socket = new WebSocket(info.endpoint)
         await once(socket, 'open', { signal: AbortSignal.timeout(5_000) })
         assert.equal(socket.protocol, '')
-        socket.send(
-            JSON.stringify({
-                type: 'custom',
-                event: runtimeReportEvent,
-                data: { kind: 'startup', buildId: info.buildId }
-            })
-        )
+        await sendRuntimeReport(server, socket, { kind: 'startup', buildId: info.buildId })
         // Only the applied frontier changes; each later patch must exclude the acknowledged prefix.
         let appliedSeq = 0
         for (const generation of [1, 2]) {
             const patch = nextPatch(socket)
             const marker = `Taobao generation ${generation}`
-            await writeFile(
+            await publishSourceGeneration(
                 path.join(root, 'src/pages/home.tsx'),
                 `export default function Home() { return <view>${marker}</view> }`
             )
@@ -85,16 +81,7 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
             assert.ok(payload.patches.every(({ seq }) => seq > appliedSeq))
             assert.ok(payload.patches.some(({ code }) => code.includes(marker)))
             appliedSeq = payload.patches.at(-1)!.seq
-            const report = { kind: 'applied', buildId: info.buildId, seq: appliedSeq } as const
-            const receipt = new Promise<unknown>((resolve) => {
-                const receive = (data: unknown) => {
-                    server.ws.off(runtimeReportEvent, receive)
-                    resolve(data)
-                }
-                server.ws.on(runtimeReportEvent, receive)
-            })
-            socket.send(JSON.stringify({ type: 'custom', event: runtimeReportEvent, data: report }))
-            assert.deepEqual(await receipt, report)
+            await sendRuntimeReport(server, socket, { kind: 'applied', buildId: info.buildId, seq: appliedSeq })
         }
         assert.equal(await readFile(infoPath, 'utf8'), infoSource)
     } finally {

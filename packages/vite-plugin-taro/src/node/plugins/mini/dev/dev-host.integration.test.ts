@@ -8,7 +8,6 @@ import { asyncScheduler } from 'rxjs'
 import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
-import { runtimeReportEvent } from '../../../../runtime/mini/dev/hmr-protocol.ts'
 import {
     type InterpreterServerMessage,
     interpreterServerEvent
@@ -16,6 +15,7 @@ import {
 import { createNativeDevRuntime } from '../../../tests/create-native-dev-runtime.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
 import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { sendRuntimeReport } from '../../../tests/send-runtime-report.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
 import type { MiniContract } from '../mini-contract.ts'
@@ -39,6 +39,7 @@ const runtimeFile = resolveVptRuntime('wx/dev/devtools-runtime')
 type DevFixture = Readonly<{
     close: () => Promise<void>
     restart: () => Promise<void>
+    sendReport: (info: HmrInfo, report: RuntimeReport) => Promise<void>
     outDir: string
     infoPath: string
     appStylePath: string
@@ -259,6 +260,14 @@ async function startDevFixture(
             server = await createFixtureServer()
             await server.listen()
         },
+        async sendReport(info, report) {
+            const socket = await openHmrSocket(info)
+            try {
+                await sendRuntimeReport(server, socket, report)
+            } finally {
+                socket.close()
+            }
+        },
         pagePath,
         appStylePath: path.join(outDir, 'app.wxss'),
         infoPath: path.join(outDir, hmrInfoFileName),
@@ -407,13 +416,6 @@ function parseHmrInfo(source: string): HmrInfo {
     const suffix = ');\n'
     assert.ok(source.startsWith(prefix) && source.endsWith(suffix))
     return JSON.parse(source.slice(prefix.length, -suffix.length)) as HmrInfo
-}
-
-async function sendRuntimeReport(info: HmrInfo, report: RuntimeReport): Promise<void> {
-    const socket = await openHmrSocket(info)
-    socket.send(JSON.stringify({ type: 'custom', event: runtimeReportEvent, data: report }))
-    await delay(0)
-    socket.close()
 }
 
 type ViteSocketEnvelope = Readonly<{
@@ -659,9 +661,7 @@ test('first native lazy import uses edits acknowledged before its physical chunk
         assert.equal(runtime.reports.length, previousReportCount + 1)
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
         assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(lazyModuleId)})`), false)
-        await sendRuntimeReport(info, { buildId: info.buildId, kind: 'applied', seq })
-        // Allow the host's receipt-conflation window to prune this generation before the next edit.
-        await delay(50)
+        await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq })
     }
 
     // The emitted caller goes through native require.async and SystemJS before returning its lazy module namespace.
@@ -742,8 +742,7 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
         assert.equal(runtime.run('globalThis.__lazyExecutions'), seq + 1)
         assert.equal(runtime.run('JSON.stringify(globalThis.__lazyAccepted)'), JSON.stringify(markers.slice(0, seq)))
-        await sendRuntimeReport(info, { buildId: info.buildId, kind: 'applied', seq })
-        await delay(50)
+        await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq })
     }
     assert.doesNotMatch(JSON.stringify(runtime.reports), /"kind":"rebuild"/)
 
@@ -808,9 +807,9 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
     context.mock.timers.enable({ apis: ['setInterval'] })
     const schedule = context.mock.method(asyncScheduler, 'schedule')
     try {
-        await writeFile(fixture.pagePath, renderStyledPage(firstMarker), { flag: 'r+' })
+        await publishSourceGeneration(fixture.pagePath, renderStyledPage(firstMarker))
         await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
-        await writeFile(fixture.pagePath, renderStyledPage(secondMarker), { flag: 'r+' })
+        await publishSourceGeneration(fixture.pagePath, renderStyledPage(secondMarker))
         await nextScanStarted.promise
         context.mock.timers.runAll()
         resumeScan.resolve()
@@ -973,8 +972,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         maximumWaitAttempts
     )
 
-    // Overwrite equal-length generations in place: the native watcher observes a content edit on the same file.
-    await writeFile(fixture.pagePath, renderPage('hot generation 1'), { flag: 'r+' })
+    await publishSourceGeneration(fixture.pagePath, renderPage('hot generation 1'))
     const firstPublishedPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('hot generation 1'),
@@ -989,15 +987,13 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
     const sequences = [...firstPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1]))
     assert.ok(sequences.length > 0)
 
-    await sendRuntimeReport(info, {
+    await fixture.sendReport(info, {
         buildId: info.buildId,
         kind: 'applied',
         seq: Math.max(...sequences)
     })
 
-    // Runtime receipts are intentionally conflated for one short quiet window before the next source generation is admitted.
-    await delay(50)
-    await writeFile(fixture.pagePath, renderPage('hot generation 2'), { flag: 'r+' })
+    await publishSourceGeneration(fixture.pagePath, renderPage('hot generation 2'))
     const secondPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('hot generation 2'),
@@ -1051,7 +1047,7 @@ test('startup rebuilds after one published patch even when its complete history 
     await publishSourceGeneration(fixture.pagePath, renderPage('applied before OPEN'))
     await waitForFile(fixture.patchesPath, (source) => source.includes('applied before OPEN'), maximumWaitAttempts)
     // No ACK was sent: retaining every patch must not turn startup into a replay optimization.
-    await sendRuntimeReport(info, { buildId: info.buildId, kind: 'startup' })
+    await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
     const freshInfo = parseHmrInfo(
         await waitForFile(
             fixture.infoPath,
@@ -1064,9 +1060,14 @@ test('startup rebuilds after one published patch even when its complete history 
     assert.doesNotMatch(await readFile(fixture.patchesPath, 'utf8'), /\{seq:/)
 
     // Baseline-only startup and delayed startup from the previous build must not cause a rebuild loop.
-    await sendRuntimeReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
-    await sendRuntimeReport(freshInfo, { buildId: info.buildId, kind: 'startup' })
-    await delay(100)
+    await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
+    await fixture.sendReport(freshInfo, { buildId: info.buildId, kind: 'startup' })
+    await publishSourceGeneration(fixture.pagePath, renderPage('edit on the fresh baseline'))
+    await waitForFile(
+        fixture.patchesPath,
+        (source) => source.includes('edit on the fresh baseline'),
+        maximumWaitAttempts
+    )
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, freshInfo.buildId)
 })
 
@@ -1106,12 +1107,11 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
             'Publication must retain every unacknowledged patch and prune the previously acknowledged prefix'
         )
         appliedSeq += sequences.length
-        await sendRuntimeReport(info, { buildId: info.buildId, kind: 'applied', seq: appliedSeq })
-        await delay(50)
+        await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: appliedSeq })
     }
 
     // Compile creates a new App runtime instance from the unchanged baseline, not the previously acknowledged runtime.
-    await sendRuntimeReport(info, { buildId: info.buildId, kind: 'startup' })
+    await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
     const freshInfo = parseHmrInfo(
         await waitForFile(fixture.infoPath, (source) => source !== initialSource, maximumWaitAttempts)
     )
@@ -1119,7 +1119,7 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
     await waitForJavaScriptOutput(fixture, 'compile regression edit 3', maximumWaitAttempts)
     assert.doesNotMatch(await readFile(fixture.patchesPath, 'utf8'), /\{seq:/)
 
-    await sendRuntimeReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
+    await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
     await publishSourceGeneration(fixture.pagePath, renderPage('HMR after Compile recovery'))
     const resumed = await waitForFile(
         fixture.patchesPath,
@@ -1153,14 +1153,7 @@ test('publishes interpreter source through Vite WebSocket', async (context) => {
     const firstSeq = firstMessage.patches.at(-1)?.seq
     assert.ok(firstSeq)
 
-    socket.send(
-        JSON.stringify({
-            type: 'custom',
-            event: runtimeReportEvent,
-            data: { buildId: info.buildId, kind: 'applied', seq: firstSeq }
-        })
-    )
-    await delay(0)
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
 
     const secondMessagePromise = waitForInterpreterMessage(socket)
     await publishSourceGeneration(fixture.pagePath, renderPage('second interpreted generation'))
@@ -1306,7 +1299,7 @@ test('preserves live files and directory identities across patches and recovery 
     )
     assert.equal(await readFile(obsoleteFile, 'utf8'), 'live session file', 'Patches must not clean output')
     assert.ok((await readFile(fixture.appStylePath, 'utf8')).includes(initialInfo.buildId))
-    await sendRuntimeReport(initialInfo, {
+    await fixture.sendReport(initialInfo, {
         buildId: initialInfo.buildId,
         kind: 'rebuild',
         reason: 'verify stable physical paths'
@@ -1322,9 +1315,8 @@ test('preserves live files and directory identities across patches and recovery 
 })
 
 test('rotates build identity on a current rebuild report and rejects delayed old-session reports', async (context) => {
-    // These journals distinguish WebSocket receipt from the host accepting a report for the active build.
+    // Capture the host's rebuild decisions independently of WebSocket receipt.
     const infos: string[] = []
-    const reports: RuntimeReport[] = []
     const logger = createLogger('error')
     logger.info = (message) => {
         infos.push(message)
@@ -1333,9 +1325,6 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         'src/pages/home/index.tsx': renderPage('rebuild generation 0')
     })
     context.after(fixture.close)
-    fixture.server.ws.on(runtimeReportEvent, (report) => {
-        reports.push(report)
-    })
 
     const initialInfoSource = await waitForFile(
         fixture.infoPath,
@@ -1349,16 +1338,15 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         maximumWaitAttempts
     )
 
-    await sendRuntimeReport(initialInfo, {
+    await fixture.sendReport(initialInfo, {
         buildId: 'stale-build',
         kind: 'rebuild',
         reason: 'must be ignored'
     })
-    await waitForCondition(() => reports.some((report) => report.buildId === 'stale-build'), maximumWaitAttempts)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), initialInfoSource)
     assert.doesNotMatch(infos.join('\n'), /must be ignored/)
 
-    await sendRuntimeReport(initialInfo, {
+    await fixture.sendReport(initialInfo, {
         buildId: initialInfo.buildId,
         kind: 'rebuild',
         reason: 'runtime graph lost its boundary'
@@ -1384,8 +1372,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
     assert.ok(engine)
     await engine.ensureCurrentBuildFinish()
 
-    // Equal-length writes preserve the watched file identity across both Page edits.
-    await writeFile(fixture.pagePath, renderPage('rebuild generation 1'), { flag: 'r+' })
+    await publishSourceGeneration(fixture.pagePath, renderPage('rebuild generation 1'))
     const firstPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('rebuild generation 1'),
@@ -1393,17 +1380,13 @@ test('rotates build identity on a current rebuild report and rejects delayed old
     )
     assert.match(firstPatches, new RegExp(`buildId: ${JSON.stringify(nextInfo.buildId)}`))
 
-    await sendRuntimeReport(nextInfo, {
+    await fixture.sendReport(nextInfo, {
         buildId: initialInfo.buildId,
         kind: 'applied',
         seq: Number.MAX_SAFE_INTEGER
     })
-    await waitForCondition(
-        () => reports.some((report) => report.kind === 'applied' && report.buildId === initialInfo.buildId),
-        maximumWaitAttempts
-    )
 
-    await writeFile(fixture.pagePath, renderPage('rebuild generation 2'), { flag: 'r+' })
+    await publishSourceGeneration(fixture.pagePath, renderPage('rebuild generation 2'))
     const secondPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('rebuild generation 2'),

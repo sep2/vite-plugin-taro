@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -9,15 +8,9 @@ import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { createServer } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
+import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
 import type { PatchUpdate } from './hmr-protocol.ts'
 import { type BundledDev, requireSingleOutput } from './mini-dev-options.ts'
-
-/** Atomically exposes one edit so each observed callback corresponds to a complete source generation. */
-async function publishSource(filePath: string, source: string): Promise<void> {
-    const temporaryPath = `${filePath}.${randomUUID()}.tmp`
-    await writeFile(temporaryPath, source)
-    await rename(temporaryPath, filePath)
-}
 
 function renderModule(marker: string): string {
     return `export const value = '${marker}'\nif (import.meta.hot) { import.meta.hot.accept() }\n`
@@ -121,7 +114,7 @@ async function createFixture() {
         patches,
         async edit(module: 'first' | 'second', marker: string): Promise<PatchUpdate> {
             const previousCount = patches.length
-            await publishSource(module === 'first' ? firstPath : secondPath, renderModule(marker))
+            await publishSourceGeneration(module === 'first' ? firstPath : secondPath, renderModule(marker))
             const startedAt = Date.now()
             while (patches.length === previousCount) {
                 assert.deepEqual(failures, [])

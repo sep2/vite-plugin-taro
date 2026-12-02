@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { type DevOptions, dev } from 'rolldown/experimental'
 import { asyncScheduler } from 'rxjs'
 import { createServer } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
+import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
 import { createHmrResultsStream } from './create-hmr-results-stream.ts'
 import { createHostActions } from './host-actions.ts'
 import type { BundledDev } from './mini-dev-options.ts'
@@ -221,17 +221,6 @@ test('surfaces a real transform failure and accepts a later recovery generation'
         await rm(root, { recursive: true })
     }
 })
-
-/** Publishes exactly one logical source generation without exposing writeFile's intermediate truncation state. */
-async function publishSourceGeneration(filePath: string, source: string): Promise<void> {
-    const temporaryPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomUUID()}.txt`)
-    try {
-        await writeFile(temporaryPath, source)
-        await rename(temporaryPath, filePath)
-    } finally {
-        await rm(temporaryPath, { force: true })
-    }
-}
 
 function countPatches(results: readonly HmrUpdatesResult[]): number {
     return results.reduce(

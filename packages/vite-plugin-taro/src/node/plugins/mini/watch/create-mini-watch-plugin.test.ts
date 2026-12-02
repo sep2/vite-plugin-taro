@@ -219,11 +219,11 @@ test('watch cleans only at startup, preserves live output and signals only after
 
     completed = Promise.withResolvers<void>()
     await fs.writeFile(path.join(root, 'extra.js'), 'export const extra = true;\n')
-    await publishSourceGeneration(sourceFile, `${appSource}export const more = () => import("./extra.js");\n`)
+    await fs.appendFile(sourceFile, 'export const more = () => import("./extra.js");\n')
     await completed.promise
     await fs.access(path.join(outDir, 'assets/extra.js'))
     completed = Promise.withResolvers<void>()
-    await publishSourceGeneration(sourceFile, appSource)
+    await fs.truncate(sourceFile, Buffer.byteLength(appSource))
     await completed.promise
     await fs.access(path.join(outDir, 'assets/extra.js'))
     const lastGoodApp = await fs.readFile(appFile, 'utf8')

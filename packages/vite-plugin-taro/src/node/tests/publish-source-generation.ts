@@ -1,14 +1,16 @@
-import { randomUUID } from 'node:crypto'
-import { rename, rm, writeFile } from 'node:fs/promises'
-import path from 'node:path'
+import assert from 'node:assert/strict'
+import { open } from 'node:fs/promises'
 
-/** Publishes one complete editor generation so Rolldown's real watcher sees a native filesystem event on every platform. */
+/** Edits a watched fixture in place. One write publishes the source; spaces erase leftover UTF-8 bytes on shorter edits. */
 export async function publishSourceGeneration(filePath: string, source: string): Promise<void> {
-    const temporaryPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${randomUUID()}.txt`)
-    try {
-        await writeFile(temporaryPath, source)
-        await rename(temporaryPath, filePath)
-    } finally {
-        await rm(temporaryPath, { force: true })
+    await using file = await open(filePath, 'r+')
+    if (source === '') {
+        await file.truncate(0)
+        return
     }
+    const { size } = await file.stat()
+    const bytes = Buffer.byteLength(source)
+    const padding = Math.max(0, size - bytes)
+    const { bytesWritten } = await file.write(source + ' '.repeat(padding))
+    assert.equal(bytesWritten, bytes + padding)
 }
