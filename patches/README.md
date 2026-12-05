@@ -1,6 +1,6 @@
 # Dependency patch series
 
-pnpm applies one combined patch to each package version. We maintain **27 feature patches across 7 packages**, with explicit application order in [`series.json`](./series.json). The files in `series/` are authoritative; `generated/` is reproducible installation output. Feature filenames are numbered consecutively from `01` in each package’s application order.
+pnpm applies one combined patch to each package version. We maintain **28 feature patches across 8 packages**, with explicit application order in [`series.json`](./series.json). The files in `series/` are authoritative; `generated/` is reproducible installation output. Feature filenames are numbered consecutively from `01` in each package’s application order.
 
 ## Feature inventory
 
@@ -20,6 +20,7 @@ pnpm applies one combined patch to each package version. We maintain **27 featur
 | | `04-event-handler-replacement` | Add replacement React callbacks before removing their predecessors, preserving continuous native subscriptions and logical handler order. |
 | | `05-style-update-batching` | Expose a synchronous style-prop boundary so the WX DOM host serializes and forwards the final logical style once. |
 | | `06-development-element-attributes` | Omit direct React-element host attributes during development, preserving React 19 Fast Refresh and production output. |
+| `@tarojs/runner-utils@4.3.3` | `01-lazy-scss-bundler` | Load Taro's Sass compiler only when bundling Sass so template comparisons can import the upstream platform modules independently. |
 | `@tarojs/runtime@4.3.3` | `01-mini-app-page-rendering` | Construct the App host as a scheduler, derive initial reset paths from the root prefix, and stop App serialization at the Page outlet. |
 | | `02-page-lifecycle` | Support object-or-factory Page data and caller-owned Page mounting with Taro lifecycle ordering and teardown. |
 | | `03-delegate-dom` | Delegate DOM presentation and context lookup/invalidation to the selected host, and create replacement text through ownerDocument. Taro retains logical state, event identities and mutation records; template defaults retain payload preparation and epoch-based context caching. |

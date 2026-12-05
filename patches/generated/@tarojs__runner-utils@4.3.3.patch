@@ -1,0 +1,21 @@
+diff --git a/dist/scss.js b/dist/scss.js
+index 394ac73e28d0ecf8c6b980c4d453dfaa9c0c67bb..55ee3fa12c05676d3b5201e17e99e86f7abb7827 100644
+--- a/dist/scss.js
++++ b/dist/scss.js
+@@ -12,7 +12,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.getSassLoaderOption = exports.getBundleContent = exports.getBundleResult = void 0;
+ const path = require("node:path");
+ const helper_1 = require("@tarojs/helper");
+-const scss_bundle_1 = require("scss-bundle");
+ /**
+  * Return bundled sass content.
+  *
+@@ -23,6 +22,8 @@ const scss_bundle_1 = require("scss-bundle");
+  */
+ function getBundleResult(url_1) {
+     return __awaiter(this, arguments, void 0, function* (url, projectDirectory = undefined) {
++        // Template utilities can load without Taro's Sass compiler.
++        const scss_bundle_1 = require("scss-bundle");
+         let bundler = new scss_bundle_1.Bundler();
+         if (projectDirectory) {
+             bundler = new scss_bundle_1.Bundler(undefined, projectDirectory);

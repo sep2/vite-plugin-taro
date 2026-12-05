@@ -38,6 +38,11 @@
         ]
     },
     {
+        "package": "@tarojs/runner-utils@4.3.3",
+        "output": "patches/generated/@tarojs__runner-utils@4.3.3.patch",
+        "patches": ["patches/series/@tarojs__runner-utils@4.3.3/01-lazy-scss-bundler.patch"]
+    },
+    {
         "package": "@tarojs/runtime@4.3.3",
         "output": "patches/generated/@tarojs__runtime@4.3.3.patch",
         "patches": [

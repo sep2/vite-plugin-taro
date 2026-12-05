@@ -10,7 +10,7 @@ overrides:
   react-dom: '^19.3.1'
   # Vite, VPT, and generated apps must share one Rolldown DevRuntime ABI.
   rolldown: 1.3.4
-  vite: 8.4.0
+  vite: 8.4.1
   # Use the same patched Lodash in the upstream H5 packages and the published runtime.
   lodash-es: 4.18.1
   # Taro's copied H5 components and the published runtime share the prototype-pollution-fixed Swiper.
@@ -19,13 +19,13 @@ overrides:
   '@tarojs/helper@4.3.3>esbuild': '-'
   '@tarojs/helper@4.3.3>@swc/core': '-'
   '@tarojs/helper@4.3.3>@swc/register': '-'
-  # Vite uses Sass's JS API; Sass CLI owns the optional native watcher.
-  'sass>@parcel/watcher': '-'
-  # c8's test-exclude needs patched glob and minimatch majors for coverage file selection.
+  # Use patched glob and minimatch versions throughout c8's coverage file selection.
   'test-exclude@8.0.0>glob': 14.0.7
   'test-exclude@8.0.0>minimatch': 11.0.10
-  # Taro references Rollup only from declarations; VPT's runtime and build pipeline use Rolldown.
+  'glob@14.0.7>minimatch': 11.0.10
+  # VPT uses Rolldown and Vite's style pipeline rather than Taro's compiler utilities.
   '@tarojs/runner-utils@4.3.3>rollup': '-'
+  '@tarojs/runner-utils@4.3.3>scss-bundle': '-'
   # The runtime build copies H5 APIs and metadata, never the upstream Babel-based compiler entry.
   '@tarojs/plugin-platform-h5@4.3.3>babel-plugin-transform-taroapi': '-'
 
@@ -44,5 +44,6 @@ patchedDependencies:
   '@tarojs/plugin-html@4.3.3': patches/generated/@tarojs__plugin-html@4.3.3.patch
   '@tarojs/plugin-framework-react@4.3.3': patches/generated/@tarojs__plugin-framework-react@4.3.3.patch
   '@tarojs/react@4.3.3': patches/generated/@tarojs__react@4.3.3.patch
+  '@tarojs/runner-utils@4.3.3': patches/generated/@tarojs__runner-utils@4.3.3.patch
   '@tarojs/runtime@4.3.3': patches/generated/@tarojs__runtime@4.3.3.patch
   canvas-confetti@1.9.4: patches/generated/canvas-confetti@1.9.4.patch
