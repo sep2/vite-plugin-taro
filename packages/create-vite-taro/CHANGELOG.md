@@ -1,5 +1,21 @@
 # create-vite-taro
 
+## 0.8.16
+
+### 变更
+
+- 2b21ed94：默认模板使用 Vite `8.4.1`，与插件要求的版本一致。
+
+### 升级说明
+
+生成器从 `0.8.15` 升级到 `0.8.16`。使用新版模板创建项目：
+
+```sh
+pnpm create vite-taro@0.8.16 my-app
+```
+
+已有项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.16 vite@8.4.1`。
+
 ## 0.8.15
 
 ### 变更

@@ -1,5 +1,19 @@
 # vite-plugin-taro
 
+## 0.8.16
+
+### 变更
+
+- 2b21ed94：插件使用 Vite `8.4.1`，React 快速刷新插件 `@vitejs/plugin-react` 更新至 `6.3.1`，小程序样式转换器 `@weapp-tailwindcss/postcss` 更新至 `4.1.0`。
+
+### 升级说明
+
+从 `0.8.15` 升级到 `0.8.16` 时，请同步将 Vite 更新至 `8.4.1`，然后重启开发服务器：
+
+```sh
+pnpm add -D --save-exact vite-plugin-taro@0.8.16 vite@8.4.1
+```
+
 ## 0.8.15
 
 ### 变更

@@ -1,5 +1,15 @@
 # vite-plugin-taro-runtime
 
+## 0.8.16
+
+### 变更
+
+- 818b0b68：H5 手势库 `hammerjs` 的依赖范围更新至 `^2.0.10`。
+
+### 升级说明
+
+运行时随插件从 `0.8.15` 自动升级到 `0.8.16`。使用插件的项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.16 vite@8.4.1`；直接依赖运行时的项目请同步执行 `pnpm add --save-exact vite-plugin-taro-runtime@0.8.16`。
+
 ## 0.8.15
 
 ### 变更
