@@ -1,12 +1,11 @@
 # Dependency patch series
 
-pnpm applies one combined patch to each package version. We maintain **28 feature patches across 8 packages**, with explicit application order in [`series.json`](./series.json). The files in `series/` are authoritative; `generated/` is reproducible installation output. Feature filenames are numbered consecutively from `01` in each package’s application order.
+pnpm applies one combined patch to each package version. We maintain **27 feature patches across 7 packages**, with explicit application order in [`series.json`](./series.json). The files in `series/` are authoritative; `generated/` is reproducible installation output. Feature filenames are numbered consecutively from `01` in each package’s application order.
 
 ## Feature inventory
 
 | Package | Ordered feature patches | Purpose |
 | --- | --- | --- |
-| `@taroify/core@1.0.6` | `01-transition-node-ref` | Pass the transition child’s host ref to `CSSTransition` on WeChat so Popup and Backdrop can animate under React 19. |
 | `@tarojs/helper@4.3.3` | `01-lazy-compiler-dependencies` | Defer loading esbuild and SWC to Taro's compiler paths so VPT's template comparisons can use the upstream helpers independently. |
 | `@tarojs/plugin-html@4.3.3` | `01-html-elements` | Populate upstream HTML inline/block element sets and share their pure classifications and semantic classes between templates and native DOM hosts. |
 | `@tarojs/plugin-framework-react@4.3.3` | `01-react19-root-api` | Use React 19 concurrent roots for App and standalone native-component entries; make standalone native-component setup explicitly synchronous with `flushSync`. |

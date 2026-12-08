@@ -35,11 +35,12 @@ peerDependencyRules:
 
 allowBuilds:
   '@biomejs/biome': false
+  # Vite watches stylesheets and uses only the Sass compiler API.
+  '@parcel/watcher': false
   # core-js postinstall only prints a donation banner; no build is needed.
   core-js: false
 
 patchedDependencies:
-  '@taroify/core@1.0.6': patches/generated/@taroify__core@1.0.6.patch
   '@tarojs/helper@4.3.3': patches/generated/@tarojs__helper@4.3.3.patch
   '@tarojs/plugin-html@4.3.3': patches/generated/@tarojs__plugin-html@4.3.3.patch
   '@tarojs/plugin-framework-react@4.3.3': patches/generated/@tarojs__plugin-framework-react@4.3.3.patch
