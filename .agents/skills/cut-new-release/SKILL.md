@@ -19,7 +19,7 @@ Run repository commands from the repo root (`../../..` relative to this skill).
 
 1. Check branch, working-tree ownership, package versions, pending changesets, and npm release state. Preserve the requested bump and channel; ask about conflicting pending bumps or prerelease transitions.
 2. Commit the intended implementation changes. Reuse changes already reviewed in the session; investigate additional release scope as needed for accurate notes.
-3. Add or consolidate changesets for the net user-visible changes, then run:
+3. Add or consolidate changesets for changes that meet the release-note scope below, then run:
 
    ```sh
    pnpm changeset status
@@ -33,7 +33,8 @@ Run repository commands from the repo root (`../../..` relative to this skill).
 ## Release notes
 
 - Write concise Chinese notes for each package, describing net changes since the previous published stable version. For a prerelease, use the previous release in that prerelease line, or stable when starting one.
-- Cite verified implementation commit hashes. Include only changes belonging to that package; use `本包无面向用户的变更。` when applicable.
+- Cover changes to package behavior, compatibility, installation, configuration, or user workflows. Omit cosmetic documentation changes (such as README badges), internal tooling, and test-only changes.
+- Cite verified implementation commit hashes for the affected package. Use `本包无面向用户的变更。` when applicable.
 - Include **升级说明** with previous/next versions and the applicable upgrade command. Describe affected users and exact migration steps for public API, default, configuration, or dependency changes.
 - For the generator, give the new-project creation command; for the runtime, explain its automatic upgrade with the plugin. Include other migration steps only when required by this release.
 
