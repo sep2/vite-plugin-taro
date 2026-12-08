@@ -15,6 +15,8 @@ overrides:
   lodash-es: 4.18.1
   # Taro's copied H5 components and the published runtime share the prototype-pollution-fixed Swiper.
   swiper: 12.2.0
+  # Vite watches stylesheets and uses the Sass compiler API.
+  'sass>@parcel/watcher': '-'
   # VPT uses Taro's template helpers; Vite owns application compilation.
   '@tarojs/helper@4.3.3>esbuild': '-'
   '@tarojs/helper@4.3.3>@swc/core': '-'
@@ -35,8 +37,6 @@ peerDependencyRules:
 
 allowBuilds:
   '@biomejs/biome': false
-  # Vite watches stylesheets and uses only the Sass compiler API.
-  '@parcel/watcher': false
   # core-js postinstall only prints a donation banner; no build is needed.
   core-js: false
 
