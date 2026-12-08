@@ -1,5 +1,15 @@
 # vite-plugin-taro-runtime
 
+## 0.8.17
+
+### 变更
+
+本包无面向用户的变更。
+
+### 升级说明
+
+执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.17` 后，运行时会随插件从 `0.8.16` 自动升级到 `0.8.17`。直接依赖运行时的项目请执行 `pnpm add --save-exact vite-plugin-taro-runtime@0.8.17`。
+
 ## 0.8.16
 
 ### 变更
