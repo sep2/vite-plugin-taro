@@ -807,9 +807,10 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
     context.mock.timers.enable({ apis: ['setInterval'] })
     const schedule = context.mock.method(asyncScheduler, 'schedule')
     try {
-        await publishSourceGeneration(fixture.pagePath, renderStyledPage(firstMarker))
+        // Each equal-length generation is one write, so the test controls exactly two scans.
+        await writeFile(fixture.pagePath, renderStyledPage(firstMarker), { flag: 'r+', flush: true })
         await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
-        await publishSourceGeneration(fixture.pagePath, renderStyledPage(secondMarker))
+        await writeFile(fixture.pagePath, renderStyledPage(secondMarker), { flag: 'r+', flush: true })
         await nextScanStarted.promise
         context.mock.timers.runAll()
         resumeScan.resolve()

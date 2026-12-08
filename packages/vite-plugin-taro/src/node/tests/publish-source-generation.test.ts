@@ -9,14 +9,9 @@ test('successive source generations update the same watched file', async () => {
     const file = path.join(await createTestProject('watched-source-'), 'page.ts')
     await writeFile(file, '')
     const { ino } = await stat(file)
-    for (const [source, expected] of [
-        ['// 一二', '// 一二'],
-        ['// 三', '// 三   '],
-        ['', ''],
-        ['// recovered', '// recovered']
-    ]) {
+    for (const source of ['// 一二', '// 三', '', '// recovered']) {
         await publishSourceGeneration(file, source)
         assert.equal((await stat(file)).ino, ino)
-        assert.equal(await readFile(file, 'utf8'), expected)
+        assert.equal(await readFile(file, 'utf8'), source)
     }
 })

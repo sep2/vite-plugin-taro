@@ -8,12 +8,11 @@ import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { createServer } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
 import type { PatchUpdate } from './hmr-protocol.ts'
 import { type BundledDev, requireSingleOutput } from './mini-dev-options.ts'
 
-function renderModule(marker: string): string {
-    return `export const value = '${marker}'\nif (import.meta.hot) { import.meta.hot.accept() }\n`
+function renderModule(module: 'first' | 'second', generation: 0 | 1 | 2): string {
+    return `export const value = '${module}-generation-${generation}'\nif (import.meta.hot) { import.meta.hot.accept() }\n`
 }
 
 /** The fixture evaluates module values, not Refresh callbacks; generated factories only need the accept registration surface. */
@@ -26,8 +25,8 @@ class RegistrationRuntime extends DevRuntime {
 function createBaseline(firstId: string, secondId: string): RegistrationRuntime {
     const runtime = new RegistrationRuntime('delivery-test')
     runtime.registerGraph({ ids: [firstId, secondId], localCount: 2, edges: [[], []], dynamicEdges: [[], []] })
-    runtime.registerModule(firstId, { exports: { value: 'first-original' } })
-    runtime.registerModule(secondId, { exports: { value: 'second-original' } })
+    runtime.registerModule(firstId, { exports: { value: 'first-generation-0' } })
+    runtime.registerModule(secondId, { exports: { value: 'second-generation-0' } })
     return runtime
 }
 
@@ -66,8 +65,8 @@ async function createFixture() {
     const secondPath = path.join(root, 'second.js')
     const entryPath = path.join(root, 'entry.js')
     await Promise.all([
-        writeFile(firstPath, renderModule('first-original')),
-        writeFile(secondPath, renderModule('second-original')),
+        writeFile(firstPath, renderModule('first', 0)),
+        writeFile(secondPath, renderModule('second', 0)),
         writeFile(
             entryPath,
             "import { value as first } from './first.js'\nimport { value as second } from './second.js'\nexport const values = [first, second]\nif (import.meta.hot) { import.meta.hot.accept() }\n"
@@ -112,9 +111,11 @@ async function createFixture() {
     return {
         engine,
         patches,
-        async edit(module: 'first' | 'second', marker: string): Promise<PatchUpdate> {
+        async edit(module: 'first' | 'second', generation: 1 | 2): Promise<PatchUpdate> {
             const previousCount = patches.length
-            await publishSourceGeneration(module === 'first' ? firstPath : secondPath, renderModule(marker))
+            const modulePath = module === 'first' ? firstPath : secondPath
+            // Equal-length generations give the delivery assertions one content write per edit.
+            await writeFile(modulePath, renderModule(module, generation), { flag: 'r+', flush: true })
             const startedAt = Date.now()
             while (patches.length === previousCount) {
                 assert.deepEqual(failures, [])
@@ -138,16 +139,16 @@ for (const delivery of ['immediate', 'delayed'] as const) {
     test(`${delivery} delivery notifications do not make independent Rolldown patches cumulative`, async (context) => {
         const fixture = await createFixture()
         context.after(fixture.close)
-        const first = await fixture.edit('first', 'first-updated')
+        const first = await fixture.edit('first', 1)
         if (delivery === 'immediate') {
             await fixture.engine.notifyPayloadDelivered(first.filename)
         }
-        const second = await fixture.edit('second', 'second-updated')
-        assert.match(first.code, /first-updated/)
-        assert.match(second.code, /second-updated/)
+        const second = await fixture.edit('second', 1)
+        assert.match(first.code, /first-generation-1/)
+        assert.match(second.code, /second-generation-1/)
         assert.deepEqual([first.seq, second.seq], [1, 2])
         assert.notEqual(first.filename, second.filename)
-        assert.doesNotMatch(second.code, /first-updated/)
+        assert.doesNotMatch(second.code, /first-generation-1/)
         assert.equal(first.changedIds.length, 1)
         assert.equal(second.changedIds.length, 1)
         assert.notEqual(first.changedIds[0], second.changedIds[0])
@@ -155,22 +156,22 @@ for (const delivery of ['immediate', 'delayed'] as const) {
         // Execute the native registration programs, not just string markers. Replacing patch 1 with patch 2 loses its value.
         const latestOnly = createBaseline(first.changedIds[0], second.changedIds[0])
         applyRegistration(latestOnly, second)
-        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-original')
-        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-updated')
+        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
+        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-1')
 
         const retainedHistory = createBaseline(first.changedIds[0], second.changedIds[0])
         applyRegistration(retainedHistory, first)
         applyRegistration(retainedHistory, second)
-        assert.equal(readValue(retainedHistory.loadExports(first.changedIds[0])), 'first-updated')
-        assert.equal(readValue(retainedHistory.loadExports(second.changedIds[0])), 'second-updated')
+        assert.equal(readValue(retainedHistory.loadExports(first.changedIds[0])), 'first-generation-1')
+        assert.equal(readValue(retainedHistory.loadExports(second.changedIds[0])), 'second-generation-1')
 
         // Moving the notification to the latest runtime ACK does not turn the next generation into a history replay either.
         await fixture.engine.notifyPayloadDelivered(second.filename)
-        const third = await fixture.edit('second', 'second-final')
+        const third = await fixture.edit('second', 2)
         assert.equal(third.seq, 3)
-        assert.doesNotMatch(third.code, /first-updated/)
+        assert.doesNotMatch(third.code, /first-generation-1/)
         applyRegistration(latestOnly, third)
-        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-original')
-        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-final')
+        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
+        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-2')
     })
 }
