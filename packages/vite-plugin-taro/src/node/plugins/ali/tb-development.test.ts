@@ -7,13 +7,10 @@ import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
 import type { HmrInfo } from '../../../runtime/mini/dev/hmr-protocol.ts'
-import {
-    type InterpreterServerMessage,
-    interpreterServerEvent
-} from '../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../tests/save-watched-source.ts'
 import { sendRuntimeReport } from '../../tests/send-runtime-report.ts'
+import { waitForInterpreterPatch } from '../../tests/wait-for-interpreter-patch.ts'
 import vpt from '../../vpt.ts'
 
 test('builds and exchanges Taobao interpreter patches without a WebSocket subprotocol', {
@@ -22,10 +19,10 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
     const root = await createTestProject('tb-dev-')
     await mkdir(path.join(root, 'src/pages'), { recursive: true })
     await writeFile(path.join(root, 'app.tsx'), 'export default function App({ children }) { return children }')
-    await writeFile(
-        path.join(root, 'src/pages/home.tsx'),
-        'export default function Home() { return <view>Taobao</view> }'
-    )
+    const pagePath = path.join(root, 'src/pages/home.tsx')
+    const renderPage = (generation: number) =>
+        `export default function Home() { return <view>Taobao generation ${generation}</view> }`
+    await writeFile(pagePath, renderPage(0))
     const server = await createServer({
         root,
         configFile: false,
@@ -70,16 +67,13 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
         // Only the applied frontier changes; each later patch must exclude the acknowledged prefix.
         let appliedSeq = 0
         for (const generation of [1, 2]) {
-            const patch = nextPatch(socket)
             const marker = `Taobao generation ${generation}`
-            await publishSourceGeneration(
-                path.join(root, 'src/pages/home.tsx'),
-                `export default function Home() { return <view>${marker}</view> }`
-            )
-            const payload = await patch
+            const [payload] = await Promise.all([
+                waitForInterpreterPatch(socket, marker),
+                saveWatchedSource(pagePath, renderPage(generation))
+            ])
             assert.equal(payload.buildId, info.buildId)
             assert.ok(payload.patches.every(({ seq }) => seq > appliedSeq))
-            assert.ok(payload.patches.some(({ code }) => code.includes(marker)))
             appliedSeq = payload.patches.at(-1)!.seq
             await sendRuntimeReport(server, socket, { kind: 'applied', buildId: info.buildId, seq: appliedSeq })
         }
@@ -97,15 +91,4 @@ async function waitForFile(file: string, attemptsRemaining: number): Promise<voi
     assert.ok(attemptsRemaining > 0, `Timed out waiting for ${file}`)
     await delay(10)
     await waitForFile(file, attemptsRemaining - 1)
-}
-
-async function nextPatch(socket: WebSocket): Promise<InterpreterServerMessage> {
-    // Vite also sends its initial connected frame; only interpreter messages carry patch source.
-    for (;;) {
-        const [event] = await once(socket, 'message', { signal: AbortSignal.timeout(5_000) })
-        const message: { event?: string; data: InterpreterServerMessage } = JSON.parse(event.data)
-        if (message.event === interpreterServerEvent) {
-            return message.data
-        }
-    }
 }

@@ -6,7 +6,7 @@ import type { InlineConfig, Plugin } from 'vite'
 import { build, resolveConfig } from 'vite'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createMiniWatchPlugin } from './create-mini-watch-plugin.ts'
 
 const markerPattern = /^\/\/ [\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\n$/
@@ -108,9 +108,11 @@ test('watch cleans only at startup, preserves live output and signals only after
     const markerFile = path.join(outDir, 'hmr/watch.js')
     const sourceFile = path.join(root, 'app.js')
     const lazyFile = path.join(root, 'lazy.js')
-    const appSource = 'export const load = () => import("./lazy.js");\n'
+    const renderApp = (module: 'lazy' | 'more') =>
+        `export const load = () => import('./lazy.js');\nexport const more = () => import('./${module}.js');\n`
+    const appSource = renderApp('lazy')
     await fs.writeFile(sourceFile, appSource)
-    await fs.writeFile(lazyFile, 'export const value = "one";\n')
+    await fs.writeFile(lazyFile, 'export const value = 1;\n')
     await fs.mkdir(path.join(outDir, 'obsolete/nested'), { recursive: true })
     await fs.writeFile(path.join(outDir, 'obsolete/nested/old.js'), 'obsolete')
     const directoryInode = (await fs.stat(path.join(outDir, 'obsolete/nested'))).ino
@@ -174,7 +176,7 @@ test('watch cleans only at startup, preserves live output and signals only after
         plugins: [createMiniWatchPlugin(wxWatchContract), fixture],
         build: {
             outDir,
-            watch: {},
+            watch: { watcher: { useDebounce: true } },
             minify: false,
             rolldownOptions: {
                 input: { app: sourceFile },
@@ -210,40 +212,40 @@ test('watch cleans only at startup, preserves live output and signals only after
     await assert.rejects(fs.access(path.join(outDir, 'obsolete/nested/old.js')), { code: 'ENOENT' })
 
     completed = Promise.withResolvers<void>()
-    // Publish complete editor saves so the watcher cannot build an intermediate truncated source.
-    await publishSourceGeneration(lazyFile, 'export const value = "two";\n')
+    await saveWatchedSource(lazyFile, 'export const value = 2;\n')
     await completed.promise
     assert.notEqual(await fs.readFile(markerFile, 'utf8'), initialMarker)
-    assert.match(await fs.readFile(path.join(outDir, 'assets', initialChunk), 'utf8'), /two/)
+    assert.match(await fs.readFile(path.join(outDir, 'assets', initialChunk), 'utf8'), /value = 2;/)
     assert.equal((await fs.stat(path.join(outDir, 'obsolete/nested'))).ino, directoryInode)
 
     completed = Promise.withResolvers<void>()
-    await fs.writeFile(path.join(root, 'extra.js'), 'export const extra = true;\n')
-    await fs.appendFile(sourceFile, 'export const more = () => import("./extra.js");\n')
+    await fs.writeFile(path.join(root, 'more.js'), 'export const more = true;\n')
+    await saveWatchedSource(sourceFile, renderApp('more'))
     await completed.promise
-    await fs.access(path.join(outDir, 'assets/extra.js'))
+    const extraChunk = path.join(outDir, 'assets/more.js')
+    await fs.access(extraChunk)
     completed = Promise.withResolvers<void>()
-    await fs.truncate(sourceFile, Buffer.byteLength(appSource))
+    await saveWatchedSource(sourceFile, appSource)
     await completed.promise
-    await fs.access(path.join(outDir, 'assets/extra.js'))
+    await fs.access(extraChunk)
     const lastGoodApp = await fs.readFile(appFile, 'utf8')
     const lastGoodMarker = await fs.readFile(markerFile, 'utf8')
 
     failed = Promise.withResolvers<void>()
-    await publishSourceGeneration(lazyFile, 'export const value = ;\n')
+    await saveWatchedSource(lazyFile, 'export const value = };\n')
     await failed.promise
     assert.equal(await fs.readFile(markerFile, 'utf8'), lastGoodMarker)
     assert.equal(await fs.readFile(appFile, 'utf8'), lastGoodApp)
 
     rejectWrite = true
     failed = Promise.withResolvers<void>()
-    await publishSourceGeneration(lazyFile, 'export const value = "write-failure";\n')
+    await saveWatchedSource(lazyFile, 'export const value = 3;\n')
     await failed.promise
     assert.equal(await fs.readFile(markerFile, 'utf8'), lastGoodMarker)
 
     rejectWrite = false
     completed = Promise.withResolvers<void>()
-    await publishSourceGeneration(lazyFile, 'export const value = "recovered";\n')
+    await saveWatchedSource(lazyFile, 'export const value = 4;\n')
     await completed.promise
     const recoveredMarker = await fs.readFile(markerFile, 'utf8')
     await watcher.close()
@@ -252,7 +254,7 @@ test('watch cleans only at startup, preserves live output and signals only after
     watcher = await start()
     await completed.promise
     assert.notEqual(await fs.readFile(markerFile, 'utf8'), recoveredMarker, 'No-edit restarts need fresh bytes')
-    await assert.rejects(fs.access(path.join(outDir, 'assets/extra.js')), { code: 'ENOENT' })
+    await assert.rejects(fs.access(extraChunk), { code: 'ENOENT' })
     assert.equal((await fs.stat(path.join(outDir, 'obsolete/nested'))).ino, directoryInode)
     assert.equal(await fs.readFile(sourceFile, 'utf8'), appSource)
 })

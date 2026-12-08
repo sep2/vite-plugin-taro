@@ -6,7 +6,7 @@ import { type DevEngine, dev } from 'rolldown/experimental'
 import { createServer, normalizePath } from 'vite'
 import { createMiniStyleEntries } from '../../../tests/create-mini-style-entries.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createMiniViteClientPlugin } from '../dev/create-mini-vite-client-plugin.ts'
 import { writeDevelopmentFile } from '../dev/hmr-files.ts'
 import type { BundledDev } from '../dev/mini-dev-options.ts'
@@ -159,7 +159,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const colorResultCount = hmrResults.length
         const colorStyleCount = publishedStyles.length
-        await publishSourceGeneration(cssId, '.app { color: blue; }\n')
+        await saveWatchedSource(cssId, '.app { color: blue; }\n')
         await waitForPublishedStyle(
             publishedStyles,
             colorStyleCount,
@@ -171,7 +171,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const additionResultCount = hmrResults.length
         const additionStyleCount = publishedStyles.length
-        await publishSourceGeneration(appId, "import './app.css'\nimport './extra.css'\nexport const value = 'added'\n")
+        await saveWatchedSource(appId, "import './app.css'\nimport './extra.css'\nexport const value = 'added'\n")
         await waitForPublishedStyle(
             publishedStyles,
             additionStyleCount,
@@ -183,7 +183,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const rpxResultCount = hmrResults.length
         const rpxStyleCount = publishedStyles.length
-        await publishSourceGeneration(extraCssId, '.extra { color: gold; padding: 24.25rpx; }\n')
+        await saveWatchedSource(extraCssId, '.extra { color: gold; padding: 24.25rpx; }\n')
         await waitForPublishedStyle(
             publishedStyles,
             rpxStyleCount,
@@ -197,25 +197,25 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const removalResultCount = hmrResults.length
         const removalStyleCount = publishedStyles.length
-        await publishSourceGeneration(appId, initialSource)
+        await saveWatchedSource(appId, initialSource)
         await waitForPublishedStyle(publishedStyles, removalStyleCount, (wxss) => !/\.extra\{/.test(wxss), hmrResults)
         await waitForEventCount(hmrResults, removalResultCount + 1)
         assert.doesNotMatch(await readFile(globalWxssPath, 'utf8'), /\.extra\{/)
 
         const unchangedInode = (await stat(globalWxssPath)).ino
         const priorResultCount = hmrResults.length
-        await publishSourceGeneration(appId, "import './app.css'\nexport const value = 'unrelated'\n")
+        await saveWatchedSource(appId, "import './app.css'\nexport const value = 'unrelated'\n")
         await waitForEventCount(hmrResults, priorResultCount + 1)
         assert.equal((await stat(globalWxssPath)).ino, unchangedInode)
 
         const formattingResultCount = hmrResults.length
-        await publishSourceGeneration(cssId, '.app{color:blue}')
+        await saveWatchedSource(cssId, '.app{color:blue}')
         await waitForEventCount(hmrResults, formattingResultCount + 1)
         assert.equal((await stat(globalWxssPath)).ino, unchangedInode)
 
         const pageResultCount = hmrResults.length
         const pageStyleCount = publishedStyles.length
-        await publishSourceGeneration(pageCssId, '.page { padding: 2px; }\n')
+        await saveWatchedSource(pageCssId, '.page { padding: 2px; }\n')
         await waitForPublishedStyle(publishedStyles, pageStyleCount, (css) => css === '.page{padding:2rpx}', hmrResults)
         await waitForEventCount(hmrResults, pageResultCount + 1)
         assert.equal(await readFile(pageWxssPath, 'utf8'), '.page{padding:2rpx}')
@@ -223,7 +223,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const pageRemovalResultCount = hmrResults.length
         const pageRemovalStyleCount = publishedStyles.length
-        await publishSourceGeneration(pageId, "export const value = 'removed'\n")
+        await saveWatchedSource(pageId, "export const value = 'removed'\n")
         await waitForPublishedStyle(publishedStyles, pageRemovalStyleCount, (css) => css === '', hmrResults)
         await waitForEventCount(hmrResults, pageRemovalResultCount + 1)
         assert.equal(await readFile(pageWxssPath, 'utf8'), '')
@@ -231,7 +231,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
 
         const emptyPageInode = (await stat(pageWxssPath)).ino
         const emptyPageResultCount = hmrResults.length
-        await publishSourceGeneration(pageId, "export const value = 'still-empty'\n")
+        await saveWatchedSource(pageId, "export const value = 'still-empty'\n")
         await waitForEventCount(hmrResults, emptyPageResultCount + 1)
         assert.equal((await stat(pageWxssPath)).ino, emptyPageInode)
 
@@ -243,7 +243,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         const durableWxss = await readFile(globalWxssPath, 'utf8')
         const failedResultCount = hmrResults.length
         writeFailure = new Error('simulated atomic WXSS write failure')
-        await publishSourceGeneration(cssId, '.app { color: black; }\n')
+        await saveWatchedSource(cssId, '.app { color: black; }\n')
         await waitForRawEventCount(hmrResults, failedResultCount + 1)
 
         assert.match(String(hmrResults[failedResultCount]), /simulated atomic WXSS write failure/)
@@ -360,7 +360,7 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
         await engine.registerClient('tailwind-style-hmr-test')
 
         const additionStart = hmrResults.length
-        await publishSourceGeneration(appId, renderTailwindApplication('mt-2 py-5.5'))
+        await saveWatchedSource(appId, renderTailwindApplication('mt-2 py-5.5'))
         const added = await waitForFinalizedHmr(hmrResults, additionStart, (result) =>
             /py-5_d5/.test(result.codes.join('\n'))
         )
@@ -374,7 +374,7 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
         assert.doesNotMatch(addedCode, /py-5\.5/)
 
         const removalStart = hmrResults.length
-        await publishSourceGeneration(appId, renderTailwindApplication('mt-2 mr-4.5'))
+        await saveWatchedSource(appId, renderTailwindApplication('mt-2 mr-4.5'))
         const removed = await waitForFinalizedHmr(hmrResults, removalStart, (result) =>
             /mr-4_d5/.test(result.codes.join('\n'))
         )
@@ -385,7 +385,7 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
 
         const dependencyStart = hmrResults.length
         const dependencyStyleCount = publishedStyles.length
-        await publishSourceGeneration(themeId, '@theme { --color-brand: blue; }\n')
+        await saveWatchedSource(themeId, '@theme { --color-brand: blue; }\n')
         await waitForPublishedStyle(
             publishedStyles,
             dependencyStyleCount,
@@ -399,7 +399,7 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
 
         const plainCssStart = hmrResults.length
         const plainStyleCount = publishedStyles.length
-        await publishSourceGeneration(cssId, '.plain-root { color: green; padding: 18.25rpx; }\n')
+        await saveWatchedSource(cssId, '.plain-root { color: green; padding: 18.25rpx; }\n')
         await waitForPublishedStyle(
             publishedStyles,
             plainStyleCount,

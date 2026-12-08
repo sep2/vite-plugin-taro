@@ -12,7 +12,7 @@ import type { VptOptions } from '../../../../options.ts'
 import { interpreterServerEvent } from '../../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createMemoryBuildProject } from '../../../tests/create-memory-build-project.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { packageRequire } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
 import { classifyMiniModule, miniPolyfillsId, rolldownRuntimeId, vptGlobalBindingId } from '../module/module.ts'
@@ -666,7 +666,7 @@ for (const target of miniTargets) {
                 // Both cold and patched Refresh boundaries must arm their next accept callback in a microtask.
                 await Promise.resolve()
                 const marker = `refreshed page ${seq}`
-                await publishSourceGeneration(pagePath, renderPageSource(marker))
+                await saveWatchedSource(pagePath, renderPageSource(marker))
                 const source = await waitForPatchSource(patchesPath, marker)
                 assert.match(source, /validateRefreshBoundaryAndEnqueueUpdate/)
                 assert.doesNotMatch(source, /vpt\.fake\.global|common\/vpt-global\.js/)

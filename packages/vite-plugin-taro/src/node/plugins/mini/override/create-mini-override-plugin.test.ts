@@ -7,7 +7,7 @@ import { build, createServer, resolveConfig } from 'vite'
 import type { VptJsonObject, VptOptions } from '../../../../options.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import vpt from '../../../vpt.ts'
 import { createAliMiniContract } from '../../ali/plugins.ts'
 import { createTtMiniContract } from '../../tt/plugins.ts'
@@ -411,7 +411,7 @@ for (const target of ['wx', 'zfb', 'tt', 'xhs'] as const) {
         for (const generation of [0, 1]) {
             if (generation === 1) {
                 completed = Promise.withResolvers<void>()
-                await publishSourceGeneration(input, 'export default function App() { return "updated" }\n')
+                await saveWatchedSource(input, 'export default function App() { return "updated" }\n')
             }
             await completed.promise
             for (const [fileName, expected] of Object.entries(expectedFiles)) {

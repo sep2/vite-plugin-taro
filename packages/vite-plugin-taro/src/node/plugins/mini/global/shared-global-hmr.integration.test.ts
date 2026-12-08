@@ -9,7 +9,7 @@ import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { normalizePath } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import type { PatchUpdate } from '../dev/hmr-protocol.ts'
 import { vptGlobalBindingId, vptGlobalOutputPath } from '../module/module.ts'
 import { renderNative } from '../render/native.ts'
@@ -142,7 +142,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
         },
         {
             rebuildStrategy: 'never',
-            watch: { skipWrite: true },
+            watch: { skipWrite: true, watcher: { useDebounce: true } },
             onHmrUpdates(result) {
                 if (result instanceof Error) {
                     failures.push(result)
@@ -173,7 +173,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
         return fixture
     })
 
-    await publishSourceGeneration(entry, moduleSource(2))
+    await saveWatchedSource(entry, moduleSource(2))
     const deadline = Date.now() + 10_000
     while (patches.length === 0) {
         assert.deepEqual(failures, [])

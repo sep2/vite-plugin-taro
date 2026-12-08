@@ -6,7 +6,7 @@ import { type DevOptions, dev } from 'rolldown/experimental'
 import { asyncScheduler } from 'rxjs'
 import { createServer } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createHmrResultsStream } from './create-hmr-results-stream.ts'
 import { createHostActions } from './host-actions.ts'
 import type { BundledDev } from './mini-dev-options.ts'
@@ -54,7 +54,7 @@ test('adapts a real DevEngine callback into one publication', async () => {
     }
     const engine = await dev(rolldownOptions, output, {
         rebuildStrategy: 'never',
-        watch: { skipWrite: true, watcher: { useDebounce: false } },
+        watch: { skipWrite: true, watcher: { useDebounce: true } },
         onHmrUpdates(result) {
             hmrResults.next(result)
         }
@@ -65,7 +65,7 @@ test('adapts a real DevEngine callback into one publication', async () => {
         await engine.ensureCurrentBuildFinish()
         await engine.registerClient('hmr-results-stream-test')
 
-        await publishSourceGeneration(dependencyId, "export const value = 'updated'\n")
+        await saveWatchedSource(dependencyId, "export const value = 'updated'\n")
         await waitFor(() => countPatches(publications) >= 1)
 
         assert.deepEqual(
@@ -147,7 +147,7 @@ test('surfaces a real transform failure and accepts a later recovery generation'
     const dependencyId = path.join(root, 'dependency.js')
     await Promise.all([
         writeFile(appId, "import { value } from './dependency.js'\nexport const current = value\n"),
-        writeFile(dependencyId, "export const value = 'initial'\n")
+        writeFile(dependencyId, 'export const value = 1\n')
     ])
 
     // Separate journals prove a transform failure contributes no payload, starts no complete build, and resumes ordinary HMR.
@@ -180,7 +180,7 @@ test('surfaces a real transform failure and accepts a later recovery generation'
     }
     const engine = await dev(rolldownOptions, output, {
         rebuildStrategy: 'never',
-        watch: { skipWrite: true, watcher: { useDebounce: false } },
+        watch: { skipWrite: true, watcher: { useDebounce: true } },
         onHmrUpdates(result) {
             hmrResults.next(result)
         },
@@ -195,14 +195,14 @@ test('surfaces a real transform failure and accepts a later recovery generation'
         await waitForCount(outputResults, 1)
         await engine.registerClient('hmr-recovery-test')
 
-        await publishSourceGeneration(dependencyId, 'export const value = ;\n')
+        await saveWatchedSource(dependencyId, 'export const value = ;\n')
         await waitForCount(failures, 1)
         await engine.ensureCurrentBuildFinish()
         assert.equal(countPatches(publications), 0)
 
         // The invalid generation leaves the old runtime frontier healthy. Once the source parses again, Rolldown emits the
         // ordinary next patch without a complete build or special recovery state.
-        await publishSourceGeneration(dependencyId, "export const value = 'recovered'\n")
+        await saveWatchedSource(dependencyId, 'export const value = 2\n')
         await waitFor(() => countPatches(publications) >= 1)
         await engine.ensureCurrentBuildFinish()
 

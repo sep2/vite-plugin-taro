@@ -5,7 +5,7 @@ import test from 'node:test'
 import { build, createServer, type Rolldown } from 'vite'
 import { createMemoryBuildProject } from '../../tests/create-memory-build-project.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../tests/save-watched-source.ts'
 import vpt from '../../vpt.ts'
 import { miniAppShellId, miniBootstrapId } from './module/module.ts'
 
@@ -183,7 +183,7 @@ for (const [target, styleExtension] of [
         ]) {
             if (change) {
                 completed = Promise.withResolvers<void>()
-                await publishSourceGeneration(path.join(root, change.file), change.source)
+                await saveWatchedSource(path.join(root, change.file), change.source)
             }
             const marker = change ? 'second-home' : 'first-home'
             await completed.promise

@@ -5,12 +5,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
-import {
-    type InterpreterServerMessage,
-    interpreterServerEvent
-} from '../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../tests/save-watched-source.ts'
+import { waitForInterpreterPatch } from '../../tests/wait-for-interpreter-patch.ts'
 import vpt from '../../vpt.ts'
 import { hmrInfoFileName } from '../mini/dev/hmr-files.ts'
 import type { HmrInfo } from '../mini/dev/hmr-protocol.ts'
@@ -41,7 +38,9 @@ test('publishes XHS development CSS, native templates, and interpreter updates t
     const pagePath = path.join(root, 'src/pages/home/index.tsx')
     await mkdir(path.dirname(pagePath), { recursive: true })
     await writeFile(path.join(root, 'src/app.tsx'), 'export default function App({ children }) { return children }')
-    await writeFile(pagePath, 'import "./index.css"; export default function Home() { return <div>XHS baseline</div> }')
+    const renderPage = (generation: number) =>
+        `import "./index.css"; export default function Home() { return <div>XHS generation ${generation}</div> }`
+    await writeFile(pagePath, renderPage(0))
     await writeFile(path.join(path.dirname(pagePath), 'index.css'), '.page { padding: 4px }')
     const server = await createServer({
         root,
@@ -75,25 +74,11 @@ test('publishes XHS development CSS, native templates, and interpreter updates t
     const socket = new WebSocket(info.endpoint, ['vite-hmr'])
     context.after(() => socket.close())
     await once(socket, 'open', { signal: context.signal })
-    const patches = Promise.withResolvers<InterpreterServerMessage>()
-    socket.addEventListener('message', (event) => {
-        if (typeof event.data === 'string') {
-            const envelope: { event?: string; data?: InterpreterServerMessage } = JSON.parse(event.data)
-            if (envelope.event === interpreterServerEvent && envelope.data) {
-                patches.resolve(envelope.data)
-            }
-        }
-    })
-    await publishSourceGeneration(
-        pagePath,
-        'import "./index.css"; export default function Home() { return <div>XHS hot update</div> }'
-    )
-    const message = await patches.promise
-    assert.equal(message.kind, 'patches')
-    if (message.kind !== 'patches') {
-        assert.fail('Expected an XHS interpreter patch')
-    }
-    assert.match(message.patches.map(({ code }) => code).join('\n'), /XHS hot update/)
+    const [message] = await Promise.all([
+        waitForInterpreterPatch(socket, 'XHS generation 1'),
+        saveWatchedSource(pagePath, renderPage(1))
+    ])
+    assert.equal(message.buildId, info.buildId)
     assert.equal(await readFile(markerPath, 'utf8'), marker)
     assert.equal(await readFile(path.join(outDir, hmrInfoFileName), 'utf8'), infoSource)
 })

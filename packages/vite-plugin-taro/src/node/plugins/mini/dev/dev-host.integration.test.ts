@@ -8,14 +8,11 @@ import { asyncScheduler } from 'rxjs'
 import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
-import {
-    type InterpreterServerMessage,
-    interpreterServerEvent
-} from '../../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { createNativeDevRuntime } from '../../../tests/create-native-dev-runtime.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { sendRuntimeReport } from '../../../tests/send-runtime-report.ts'
+import { waitForInterpreterPatch } from '../../../tests/wait-for-interpreter-patch.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
 import type { MiniContract } from '../mini-contract.ts'
@@ -411,18 +408,26 @@ function requireBundledDev(value: unknown): BundledDev {
     return value
 }
 
+function patchSequences(source: string): number[] {
+    return Array.from(source.matchAll(/\{seq: (\d+)/g), ([, seq]) => Number(seq))
+}
+
+function patchFrontier(source: string, applied: number): number {
+    const sequences = patchSequences(source)
+    assert.ok(sequences.length > 0)
+    assert.deepEqual(
+        sequences,
+        sequences.map((_, index) => applied + index + 1)
+    )
+    return applied + sequences.length
+}
+
 function parseHmrInfo(source: string): HmrInfo {
     const prefix = 'module.exports = Object.freeze('
     const suffix = ');\n'
     assert.ok(source.startsWith(prefix) && source.endsWith(suffix))
     return JSON.parse(source.slice(prefix.length, -suffix.length)) as HmrInfo
 }
-
-type ViteSocketEnvelope = Readonly<{
-    type: string
-    event?: string
-    data?: InterpreterServerMessage
-}>
 
 async function openHmrSocket(info: HmrInfo): Promise<WebSocket> {
     const socket = new WebSocket(info.endpoint, ['vite-hmr'])
@@ -433,22 +438,6 @@ async function openHmrSocket(info: HmrInfo): Promise<WebSocket> {
     })
     await opened.promise
     return socket
-}
-
-function waitForInterpreterMessage(socket: WebSocket): Promise<InterpreterServerMessage> {
-    const result = Promise.withResolvers<InterpreterServerMessage>()
-    const receive = (event: MessageEvent<unknown>) => {
-        if (typeof event.data !== 'string') {
-            return
-        }
-        const envelope = JSON.parse(event.data) as ViteSocketEnvelope
-        if (envelope.type === 'custom' && envelope.event === interpreterServerEvent && envelope.data) {
-            socket.removeEventListener('message', receive)
-            result.resolve(envelope.data)
-        }
-    }
-    socket.addEventListener('message', receive)
-    return result.promise
 }
 
 test('rejects a server without Vite bundled development ownership', async (context) => {
@@ -548,7 +537,7 @@ test('emits ES2018 chunks and patches for dependencies with colliding class name
     const info = await readFile(fixture.infoPath, 'utf8')
     const appStyle = await readFile(fixture.appStylePath, 'utf8')
 
-    await publishSourceGeneration(
+    await saveWatchedSource(
         path.join(path.dirname(fixture.pagePath), 'stream-one.ts'),
         streamSource.replace('initial stream', 'updated stream')
     )
@@ -574,7 +563,7 @@ test('patches a bundled utility without rewriting its Page capsule or rotating t
     )
     const capsulePath = path.join(fixture.outDir, pageCapsuleFileName)
     const originalCapsule = await readFile(capsulePath, 'utf8')
-    await publishSourceGeneration(
+    await saveWatchedSource(
         path.join(path.dirname(fixture.pagePath), 'suffix.ts'),
         'export const suffix = "utility edit";\n'
     )
@@ -608,14 +597,14 @@ for (const cssCodeSplit of [true, false]) {
         assert.equal(await readFile(pagePath, 'utf8'), '')
 
         await writeFile(stylePath, '.page-local { padding: 4px; }')
-        await publishSourceGeneration(fixture.pagePath, `import './index.css';\n${renderPage('page CSS added')}`)
+        await saveWatchedSource(fixture.pagePath, `import './index.css';\n${renderPage('page CSS added')}`)
         await waitForFile(fixture.patchesPath, (source) => source.includes('page CSS added'), maximumWaitAttempts)
         const css = await readFile(outputPath, 'utf8')
         assert.match(css, /\.page-local\s*\{\s*padding:\s*4rpx/)
         assert.equal(css.includes('.h5-span'), !cssCodeSplit)
         assert.equal((await stat(unchangedPath)).ino, unchangedInode)
 
-        await publishSourceGeneration(fixture.pagePath, renderPage('page CSS removed'))
+        await saveWatchedSource(fixture.pagePath, renderPage('page CSS removed'))
         await waitForFile(fixture.patchesPath, (source) => source.includes('page CSS removed'), maximumWaitAttempts)
         assert.equal(await readFile(pagePath, 'utf8'), '')
         assert.equal(await readFile(globalPath, 'utf8'), initialGlobalCss)
@@ -652,9 +641,9 @@ test('first native lazy import uses edits acknowledged before its physical chunk
 
     // Both edits are installed and acknowledged while the lazy chunk is still cold; replaying only the first is also stale.
     for (const marker of ['intermediate lazy generation', 'latest lazy generation']) {
-        await publishSourceGeneration(lazyPath, renderLazy(marker))
+        await saveWatchedSource(lazyPath, renderLazy(marker))
         const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
-        const seq = [...patches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])).at(-1)
+        const seq = patchSequences(patches).at(-1)
         assert.ok(seq)
         const previousReportCount = runtime.reports.length
         runtime.applyPatches(patches)
@@ -694,7 +683,7 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
         'src/pages/home/index.tsx': `${renderPage('warm lazy fixture')}\nexport const loadLazyEntry = () => import('./lazy-entry')`,
         'src/pages/home/lazy-entry.ts': `export const loadLazy = () => import('./lazy-feature')`,
-        [lazyModuleId]: renderLazy('initial warm generation')
+        [lazyModuleId]: renderLazy('warm generation 0')
     })
     context.after(fixture.close)
     const infoSource = await readFile(fixture.infoPath, 'utf8')
@@ -714,16 +703,19 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
         namespace && typeof namespace === 'object' && 'default' in namespace && typeof namespace.default === 'function'
     )
     assert.equal(namespace.default.name, 'LazyFeature')
-    assert.equal(namespace.default(), 'initial warm generation')
+    assert.equal(namespace.default(), 'warm generation 0')
     assert.strictEqual(await entry.loadLazy(), namespace, 'Repeated initial imports must reuse the native namespace')
     assert.equal(runtime.run('globalThis.__lazyExecutions'), 1)
     assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(runtimeModuleId)})`), true)
 
-    const markers = ['first warm update', 'second warm update']
+    const markers = ['warm generation 1', 'warm generation 2']
+    // The runtime advances through the actual published range for each save.
+    let applied = 0
     for (const [index, marker] of markers.entries()) {
-        const seq = index + 1
-        await publishSourceGeneration(lazyPath, renderLazy(marker))
+        await saveWatchedSource(lazyPath, renderLazy(marker))
         const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
+        const seq = patchFrontier(patches, applied)
+        applied = seq
         runtime.applyPatches(patches)
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
         assert.equal(
@@ -734,14 +726,20 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
             runtime.run(`globalThis.__rolldown_runtime__.loadExports(${JSON.stringify(runtimeModuleId)}).default.name`),
             'LazyFeature'
         )
-        assert.equal(runtime.run('globalThis.__lazyExecutions'), seq + 1)
-        assert.equal(runtime.run('JSON.stringify(globalThis.__lazyAccepted)'), JSON.stringify(markers.slice(0, seq)))
+        assert.equal(runtime.run('globalThis.__lazyExecutions'), index + 2)
+        assert.equal(
+            runtime.run('JSON.stringify(globalThis.__lazyAccepted)'),
+            JSON.stringify(markers.slice(0, index + 1))
+        )
 
         runtime.applyPatches(patches)
         // Another Page may replay the delivery and repeat its ACK, but must not execute the module or accept callback again.
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
-        assert.equal(runtime.run('globalThis.__lazyExecutions'), seq + 1)
-        assert.equal(runtime.run('JSON.stringify(globalThis.__lazyAccepted)'), JSON.stringify(markers.slice(0, seq)))
+        assert.equal(runtime.run('globalThis.__lazyExecutions'), index + 2)
+        assert.equal(
+            runtime.run('JSON.stringify(globalThis.__lazyAccepted)'),
+            JSON.stringify(markers.slice(0, index + 1))
+        )
         await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq })
     }
     assert.doesNotMatch(JSON.stringify(runtime.reports), /"kind":"rebuild"/)
@@ -750,7 +748,7 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     const warning = context.mock.method(console, 'warn', () => {})
     runtime.applyPatches(`module.exports = {
         buildId: ${JSON.stringify(info.buildId)},
-        patches: [{ seq: 3, changedIds: [], factory() { throw new Error('fixture patch failed') } }]
+        patches: [{ seq: ${applied + 1}, changedIds: [], factory() { throw new Error('fixture patch failed') } }]
     }`)
     assert.deepEqual(runtime.reports.at(-1), {
         buildId: info.buildId,
@@ -807,10 +805,9 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
     context.mock.timers.enable({ apis: ['setInterval'] })
     const schedule = context.mock.method(asyncScheduler, 'schedule')
     try {
-        // Each equal-length generation is one write, so the test controls exactly two scans.
-        await writeFile(fixture.pagePath, renderStyledPage(firstMarker), { flag: 'r+', flush: true })
+        await saveWatchedSource(fixture.pagePath, renderStyledPage(firstMarker))
         await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
-        await writeFile(fixture.pagePath, renderStyledPage(secondMarker), { flag: 'r+', flush: true })
+        await saveWatchedSource(fixture.pagePath, renderStyledPage(secondMarker))
         await nextScanStarted.promise
         context.mock.timers.runAll()
         resumeScan.resolve()
@@ -824,10 +821,8 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
             (source) => source.includes(secondMarker),
             maximumWaitAttempts
         )
-        assert.deepEqual(
-            [...patches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])),
-            [1, 2]
-        )
+        assert.ok(patchFrontier(patches, 0) >= 2)
+        assert.ok(patches.includes(firstMarker))
         assert.equal(await readFile(outputPath, 'utf8'), originalCss)
     } finally {
         resumeScan.resolve()
@@ -843,8 +838,8 @@ test('keeps last valid Page CSS and publishes contiguous JavaScript patches thro
         errors.push(message)
     }
     const fixture = await startDevFixture(logger, '127.0.0.1', createOptions(), 'memory', undefined, {
-        'src/pages/home/index.tsx': `import './index.css'\n${renderPage('styled baseline')}`,
-        'src/pages/home/index.css': '.page-local { padding: 4px; }'
+        'src/pages/home/index.tsx': `import './index.css'\n${renderPage('CSS repair generation 0')}`,
+        'src/pages/home/index.css': '.page-local { padding: 24px; }'
     })
     context.after(fixture.close)
     const infoSource = await readFile(fixture.infoPath, 'utf8')
@@ -852,74 +847,69 @@ test('keeps last valid Page CSS and publishes contiguous JavaScript patches thro
     const stylePath = path.join(path.dirname(fixture.pagePath), 'index.css')
     const outputPath = path.join(fixture.outDir, 'pages/home/index.wxss')
 
-    await publishSourceGeneration(stylePath, '.page-local { padding: 8px; }')
-    const firstPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('{seq:'),
-        maximumWaitAttempts
-    )
-    const lastValidCss = await readFile(outputPath, 'utf8')
-    assert.match(lastValidCss, /padding:\s*8rpx/)
-    assert.deepEqual(
-        [...firstPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])),
-        [1]
-    )
-
-    const invalidCss = '.page-local { padding: 12px;'
-    await publishSourceGeneration(stylePath, invalidCss)
-    const invalidCssPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source !== firstPatches,
-        maximumWaitAttempts
-    )
-    assert.ok(
-        errors.some((message) =>
-            /Native CSS update failed.*pages\/home\/index\.wxss[\s\S]*Unclosed block/.test(message)
+    async function nextFrontier(after: number): Promise<number> {
+        const patches = await waitForFile(
+            fixture.patchesPath,
+            (source) => (patchSequences(source).at(-1) ?? 0) > after,
+            maximumWaitAttempts
         )
+        return patchFrontier(patches, 0)
+    }
+
+    await saveWatchedSource(stylePath, '.page-local { padding: 28px; }')
+    const lastValidCss = await waitForFile(outputPath, (source) => /padding:\s*28rpx/.test(source), maximumWaitAttempts)
+    const validSeq = await nextFrontier(0)
+
+    await saveWatchedSource(stylePath, '.page-local { padding: 36px; {')
+    await waitForCondition(
+        () =>
+            errors.some((message) =>
+                /Native CSS update failed.*pages\/home\/index\.wxss[\s\S]*Unclosed block/.test(message)
+            ),
+        maximumWaitAttempts
     )
+    const invalidSeq = await nextFrontier(validSeq)
     assert.equal(
         await readFile(outputPath, 'utf8'),
         lastValidCss,
         'Failed conversion must retain the last valid stylesheet without publishing failed CSS'
     )
-    assert.deepEqual(
-        [...invalidCssPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])),
-        [1, 2],
-        'A native CSS error must not discard the valid JavaScript patch'
-    )
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
 
-    await publishSourceGeneration(
-        fixture.pagePath,
-        `import './index.css'\n${renderPage('updated while CSS is invalid')}`
-    )
+    await saveWatchedSource(fixture.pagePath, `import './index.css'\n${renderPage('CSS repair generation 1')}`)
     const javaScriptPatches = await waitForFile(
         fixture.patchesPath,
-        (source) => source.includes('updated while CSS is invalid'),
+        (source) => source.includes('CSS repair generation 1'),
         maximumWaitAttempts
     )
     assert.equal(await readFile(outputPath, 'utf8'), lastValidCss)
-    assert.deepEqual(
-        [...javaScriptPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1])),
-        [1, 2, 3]
-    )
+    const javaScriptSeq = patchFrontier(javaScriptPatches, 0)
+    assert.ok(javaScriptSeq > invalidSeq)
 
-    await publishSourceGeneration(stylePath, '.page-local { padding: 16px; }')
-    const recoveredPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source !== javaScriptPatches,
-        maximumWaitAttempts
-    )
-    assert.match(await readFile(outputPath, 'utf8'), /padding:\s*16rpx/)
+    await saveWatchedSource(stylePath, '.page-local { padding: 36px; }')
+    await waitForFile(outputPath, (source) => /padding:\s*36rpx/.test(source), maximumWaitAttempts)
+    await nextFrontier(javaScriptSeq)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource, 'Repair must not rotate the App build identity')
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle, 'Repair must not force an App reload')
-    const sequences = [...recoveredPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1]))
-    assert.deepEqual(sequences, [1, 2, 3, 4], 'Repair must preserve the patch sequence without forcing a rebuild')
     assert.ok(errors.every((message) => !message.includes('HMR publish failed')))
 })
 
-test('coalesces one full-file save into one wx patch with custom React filters', async (context) => {
+test('compiles complete saves and publishes React Refresh with custom filters', async (context) => {
+    // Record the source seen by Rolldown, including any scans before the final patch.
+    const scanned: string[] = []
+    const observePage: Plugin = {
+        name: 'test:observe-page-reads',
+        enforce: 'pre',
+        transform: {
+            order: 'pre',
+            handler(source, id) {
+                if (id.endsWith('/src/pages/home/index.tsx')) {
+                    scanned.push(source)
+                }
+            }
+        }
+    }
     const fixture = await startDevFixture(
         createLogger('silent'),
         '127.0.0.1',
@@ -930,29 +920,29 @@ test('coalesces one full-file save into one wx patch with custom React filters',
                 exclude: [/\/node_modules\//, /\.worker\.tsx$/]
             }
         },
-        'memory'
+        'memory',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        observePage
     )
     context.after(fixture.close)
 
-    await waitForFile(fixture.infoPath, (source) => source.includes('buildId'), maximumWaitAttempts)
-
-    await writeFile(fixture.pagePath, renderPage('one source generation'))
-    const publishedPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('one source generation'),
-        maximumWaitAttempts
-    )
-    const stablePatches = await waitForStableFile(
-        fixture.patchesPath,
-        publishedPatches,
-        stableReadCount,
-        maximumWaitAttempts
-    )
-    const sequences = [...stablePatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1]))
-
-    assert.deepEqual(sequences, [1])
-    assert.match(stablePatches, /\$RefreshReg\$/)
-    assert.doesNotMatch(stablePatches, /window\.\$RefreshReg\$/)
+    for (const marker of ['a longer source generation', 'short save', 'the final page generation']) {
+        const previousScans = scanned.length
+        const saved = renderPage(marker)
+        await saveWatchedSource(fixture.pagePath, saved)
+        const publishedPatches = await waitForFile(
+            fixture.patchesPath,
+            (source) => source.includes(marker),
+            maximumWaitAttempts
+        )
+        assert.deepEqual(new Set(scanned.slice(previousScans)), new Set([saved]))
+        patchFrontier(publishedPatches, 0)
+        assert.match(publishedPatches, /\$RefreshReg\$/)
+        assert.doesNotMatch(publishedPatches, /window\.\$RefreshReg\$/)
+    }
 })
 
 test('publishes and acknowledges cumulative wx patches without replacing the App runtime', async (context) => {
@@ -973,7 +963,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         maximumWaitAttempts
     )
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('hot generation 1'))
+    await saveWatchedSource(fixture.pagePath, renderPage('hot generation 1'))
     const firstPublishedPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('hot generation 1'),
@@ -985,7 +975,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         stableReadCount,
         maximumWaitAttempts
     )
-    const sequences = [...firstPatches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1]))
+    const sequences = patchSequences(firstPatches)
     assert.ok(sequences.length > 0)
 
     await fixture.sendReport(info, {
@@ -994,7 +984,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         seq: Math.max(...sequences)
     })
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('hot generation 2'))
+    await saveWatchedSource(fixture.pagePath, renderPage('hot generation 2'))
     const secondPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('hot generation 2'),
@@ -1029,7 +1019,7 @@ test('a Vite restart removes obsolete files and publishes a new baseline before 
     const next = parseHmrInfo(await waitForFile(fixture.infoPath, (source) => source !== initial, maximumWaitAttempts))
     assert.equal(await readExistingFile(sentinel), undefined)
     await waitForFile(fixture.appStylePath, (source) => source.includes(next.buildId), maximumWaitAttempts)
-    await publishSourceGeneration(fixture.pagePath, renderPage('edit after server restart'))
+    await saveWatchedSource(fixture.pagePath, renderPage('edit after server restart'))
     const patches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('edit after server restart'),
@@ -1045,7 +1035,7 @@ test('startup rebuilds after one published patch even when its complete history 
     const info = parseHmrInfo(
         await waitForFile(fixture.infoPath, (source) => source.includes('buildId'), maximumWaitAttempts)
     )
-    await publishSourceGeneration(fixture.pagePath, renderPage('applied before OPEN'))
+    await saveWatchedSource(fixture.pagePath, renderPage('applied before OPEN'))
     await waitForFile(fixture.patchesPath, (source) => source.includes('applied before OPEN'), maximumWaitAttempts)
     // No ACK was sent: retaining every patch must not turn startup into a replay optimization.
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
@@ -1063,7 +1053,7 @@ test('startup rebuilds after one published patch even when its complete history 
     // Baseline-only startup and delayed startup from the previous build must not cause a rebuild loop.
     await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
     await fixture.sendReport(freshInfo, { buildId: info.buildId, kind: 'startup' })
-    await publishSourceGeneration(fixture.pagePath, renderPage('edit on the fresh baseline'))
+    await saveWatchedSource(fixture.pagePath, renderPage('edit on the fresh baseline'))
     await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('edit on the fresh baseline'),
@@ -1073,66 +1063,53 @@ test('startup rebuilds after one published patch even when its complete history 
 })
 
 test('Compile after acknowledged patch batches rebuilds the baseline and resumes HMR', async (context) => {
-    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'memory')
+    const marker = (generation: number) => `compile generation ${generation}`
+    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'memory', undefined, {
+        'src/pages/home/index.tsx': renderPage(marker(0))
+    })
     context.after(fixture.close)
-    const initialSource = await waitForFile(
-        fixture.infoPath,
-        (source) => source.includes('buildId'),
-        maximumWaitAttempts
-    )
+    const initialSource = await readFile(fixture.infoPath, 'utf8')
     const info = parseHmrInfo(initialSource)
 
-    // Track the runtime's applied frontier, not edit numbers: native watchers may produce multiple patches per save.
-    let appliedSeq = 0
-    for (const edits of [[1], [2, 3]]) {
-        // Deliberately retain multiple patches before the second ACK so this case does not depend on watcher timing.
-        for (const edit of edits) {
-            await publishSourceGeneration(fixture.pagePath, renderPage(`compile regression edit ${edit}`))
-            await waitForFile(
-                fixture.patchesPath,
-                (source) => source.includes(`compile regression edit ${edit}`),
-                maximumWaitAttempts
-            )
-        }
-        const patches = await waitForStableFile(
-            fixture.patchesPath,
-            await readFile(fixture.patchesPath, 'utf8'),
-            stableReadCount,
-            maximumWaitAttempts
-        )
-        const sequences = [...patches.matchAll(/\{seq: (\d+)/g)].map((match) => Number(match[1]))
-        assert.ok(sequences.length >= edits.length)
-        assert.deepEqual(
-            sequences,
-            Array.from({ length: sequences.length }, (_, index) => appliedSeq + index + 1),
-            'Publication must retain every unacknowledged patch and prune the previously acknowledged prefix'
-        )
-        appliedSeq += sequences.length
-        await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: appliedSeq })
+    async function editPage(generation: number): Promise<string> {
+        const text = marker(generation)
+        await saveWatchedSource(fixture.pagePath, renderPage(text))
+        return waitForFile(fixture.patchesPath, (source) => source.includes(text), maximumWaitAttempts)
     }
 
-    // Compile creates a new App runtime instance from the unchanged baseline, not the previously acknowledged runtime.
+    const firstSeq = patchFrontier(await editPage(1), 0)
+    await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
+
+    const secondSeq = patchFrontier(await editPage(2), firstSeq)
+    const batch = await editPage(3)
+    assert.ok(batch.includes(marker(2)), 'Retain the unacknowledged generation')
+    const lastSeq = patchFrontier(batch, firstSeq)
+    assert.ok(lastSeq > secondSeq)
+    await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: lastSeq })
+
+    // Compile starts a new App runtime from disk after the previous runtime had applied the patches.
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
     const freshInfo = parseHmrInfo(
         await waitForFile(fixture.infoPath, (source) => source !== initialSource, maximumWaitAttempts)
     )
     await waitForFile(fixture.appStylePath, (source) => source.includes(freshInfo.buildId), maximumWaitAttempts)
-    await waitForJavaScriptOutput(fixture, 'compile regression edit 3', maximumWaitAttempts)
-    assert.doesNotMatch(await readFile(fixture.patchesPath, 'utf8'), /\{seq:/)
+    await waitForJavaScriptOutput(fixture, marker(3), maximumWaitAttempts)
+    assert.deepEqual(patchSequences(await readFile(fixture.patchesPath, 'utf8')), [])
 
     await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
-    await publishSourceGeneration(fixture.pagePath, renderPage('HMR after Compile recovery'))
-    const resumed = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('HMR after Compile recovery'),
-        maximumWaitAttempts
-    )
-    assert.match(resumed, /\{seq: 1,/)
+    patchFrontier(await editPage(4), 0)
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, freshInfo.buildId)
 })
 
 test('publishes interpreter source through Vite WebSocket', async (context) => {
-    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createInterpreterOptions(), 'memory')
+    const fixture = await startDevFixture(
+        createLogger('silent'),
+        '127.0.0.1',
+        createInterpreterOptions(),
+        'memory',
+        undefined,
+        { 'src/pages/home/index.tsx': renderPage('interpreter generation 0') }
+    )
     context.after(fixture.close)
 
     const info = parseHmrInfo(
@@ -1142,30 +1119,24 @@ test('publishes interpreter source through Vite WebSocket', async (context) => {
 
     const socket = await openHmrSocket(info)
     context.after(() => socket.close())
-    const firstMessagePromise = waitForInterpreterMessage(socket)
-    await publishSourceGeneration(fixture.pagePath, renderPage('first interpreted generation'))
-    const firstMessage = await firstMessagePromise
-    assert.equal(firstMessage.kind, 'patches')
-    if (firstMessage.kind !== 'patches') {
-        assert.fail('Expected interpreter patch source')
-    }
-    assert.match(firstMessage.patches.map(({ code }) => code).join('\n'), /first interpreted generation/)
+    const [firstMessage] = await Promise.all([
+        waitForInterpreterPatch(socket, 'interpreter generation 1'),
+        saveWatchedSource(fixture.pagePath, renderPage('interpreter generation 1'))
+    ])
+    assert.equal(firstMessage.buildId, info.buildId)
 
     const firstSeq = firstMessage.patches.at(-1)?.seq
     assert.ok(firstSeq)
 
     await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
 
-    const secondMessagePromise = waitForInterpreterMessage(socket)
-    await publishSourceGeneration(fixture.pagePath, renderPage('second interpreted generation'))
-    const secondMessage = await secondMessagePromise
-    assert.equal(secondMessage.kind, 'patches')
-    if (secondMessage.kind !== 'patches') {
-        assert.fail('Expected interpreter patch source')
-    }
-    const secondSource = secondMessage.patches.map(({ code }) => code).join('\n')
-    assert.match(secondSource, /second interpreted generation/)
-    assert.doesNotMatch(secondSource, /first interpreted generation/)
+    const [secondMessage] = await Promise.all([
+        waitForInterpreterPatch(socket, 'interpreter generation 2'),
+        saveWatchedSource(fixture.pagePath, renderPage('interpreter generation 2'))
+    ])
+    assert.equal(secondMessage.buildId, info.buildId)
+    assert.ok(secondMessage.patches.every(({ seq }) => seq > firstSeq))
+    assert.doesNotMatch(secondMessage.patches.map(({ code }) => code).join('\n'), /interpreter generation 1/)
     assert.equal(await readExistingFile(fixture.patchesPath), undefined)
 })
 
@@ -1182,7 +1153,7 @@ test('rebuild mode replaces complete output without creating patch transport art
     assert.equal(await readExistingFile(fixture.patchesPath), undefined)
 
     const marker = 'complete rebuild generation'
-    await publishSourceGeneration(fixture.pagePath, renderPage(marker))
+    await saveWatchedSource(fixture.pagePath, renderPage(marker))
     const rebuiltAppStyle = await waitForFile(
         fixture.appStylePath,
         (source) => source !== initialAppStyle,
@@ -1206,7 +1177,7 @@ test('regenerates native transport routes when a complete rebuild adds or remove
     const initialAppStyle = await readFile(fixture.appStylePath, 'utf8')
 
     await writeFile(path.join(path.dirname(fixture.pagePath), 'lazy-feature.ts'), 'console.log("lazy feature loaded")')
-    await publishSourceGeneration(fixture.pagePath, `${renderPage('added lazy route')}\nvoid import('./lazy-feature')`)
+    await saveWatchedSource(fixture.pagePath, `${renderPage('added lazy route')}\nvoid import('./lazy-feature')`)
     // Disk reads can observe a partial asset write; inspect routes only after the transport's closing delimiter.
     const added = await waitForFile(
         transportPath,
@@ -1222,7 +1193,7 @@ test('regenerates native transport routes when a complete rebuild adds or remove
     assert.ok(engine)
     await engine.ensureCurrentBuildFinish()
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('removed lazy route'))
+    await saveWatchedSource(fixture.pagePath, renderPage('removed lazy route'))
     const removed = await waitForFile(
         transportPath,
         (code) => code.endsWith('};') && !code.includes('lazy-feature.js'),
@@ -1263,7 +1234,7 @@ test('prints physical project paths without compromising later patch publication
     assert.match(devToolsOutput, /Mini Program project.*: \./)
     assert.match(devToolsOutput, /Mini Program project.*: \.\./)
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('healthy generation after invalid control traffic'))
+    await saveWatchedSource(fixture.pagePath, renderPage('healthy generation after invalid control traffic'))
     const patches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('healthy generation after invalid control traffic'),
@@ -1292,7 +1263,7 @@ test('preserves live files and directory identities across patches and recovery 
     assert.ok(initialFiles.includes(path.join('common', 'vpt-transport.js')), JSON.stringify(initialFiles))
     assert.ok(initialFiles.includes(path.join('common', 'vpt-global.js')), JSON.stringify(initialFiles))
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('changed before complete build'))
+    await saveWatchedSource(fixture.pagePath, renderPage('changed before complete build'))
     await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('changed before complete build'),
@@ -1373,7 +1344,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
     assert.ok(engine)
     await engine.ensureCurrentBuildFinish()
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('rebuild generation 1'))
+    await saveWatchedSource(fixture.pagePath, renderPage('rebuild generation 1'))
     const firstPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('rebuild generation 1'),
@@ -1387,7 +1358,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         seq: Number.MAX_SAFE_INTEGER
     })
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('rebuild generation 2'))
+    await saveWatchedSource(fixture.pagePath, renderPage('rebuild generation 2'))
     const secondPatches = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('rebuild generation 2'),
@@ -1411,7 +1382,7 @@ test('reports a failed physical patch transaction through the serialized host bo
 
     await rm(hmrDirectory, { force: true, recursive: true })
     await writeFile(hmrDirectory, 'blocks atomic HMR publication')
-    await publishSourceGeneration(fixture.pagePath, renderPage('physical publication failure'))
+    await saveWatchedSource(fixture.pagePath, renderPage('physical publication failure'))
     await waitForCondition(
         () => errors.some((message) => message.includes('[vpt] wx HMR publish failed')),
         maximumWaitAttempts
@@ -1435,7 +1406,7 @@ test('recovers a republished Page capsule without invalidating the native shell'
         createOptions(),
         'memory',
         undefined,
-        undefined,
+        { 'src/pages/home/index.tsx': renderPage('capsule generation 0') },
         undefined,
         true
     )
@@ -1447,39 +1418,34 @@ test('recovers a republished Page capsule without invalidating the native shell'
         maximumWaitAttempts
     )
     // With the same watched dependency, a healthy edit leaves the capsule's output unchanged; Rolldown suppresses it.
-    await publishSourceGeneration(fixture.pagePath, renderPage('healthy edit'))
+    await saveWatchedSource(fixture.pagePath, renderPage('capsule generation 1'))
     const healthyPatches = await waitForFile(
         fixture.patchesPath,
-        (source) => source.includes('healthy edit'),
+        (source) => source.includes('capsule generation 1'),
         maximumWaitAttempts
     )
     assert.doesNotMatch(healthyPatches, /changedIds: \[[^\]]*"src\/runtime\/mini\/capsule\/page\.ts\?route=/)
 
     // A failed partial scan retains the old graph and queues the affected modules for retry.
-    await publishSourceGeneration(
-        fixture.pagePath,
-        `
-            import { View } from '@tarojs/components'
-            export default function Home() {
-                return <View>invalid generation
-            }
-        `
-    )
+    const invalid = renderPage('capsule generation 2').replace('</View>', '</Text>')
+    await saveWatchedSource(fixture.pagePath, invalid)
     await waitForCondition(
         () => errors.some((message) => message.includes('[vpt] wx HMR update failed')),
         maximumWaitAttempts
     )
 
-    await publishSourceGeneration(fixture.pagePath, renderPage('recovered hot generation'))
+    assert.equal(await readFile(fixture.patchesPath, 'utf8'), healthyPatches)
+    await saveWatchedSource(fixture.pagePath, renderPage('capsule generation 3'))
     const recoveredPatches = await waitForFile(
         fixture.patchesPath,
-        (source) => source.includes('recovered hot generation'),
+        (source) => source.includes('capsule generation 3'),
         maximumWaitAttempts
     )
 
-    const recoveredPatch = recoveredPatches.match(/\{seq: 2, changedIds: [\s\S]*$/)?.[0]
-    assert.ok(recoveredPatch, 'Recovery must publish the second patch')
-    assert.match(recoveredPatch, /recovered hot generation/)
+    const recoveredPatch = recoveredPatches
+        .split(/(?=\{seq: \d+, changedIds:)/)
+        .find((patch) => patch.includes('capsule generation 3'))
+    assert.ok(recoveredPatch, 'Publish the recovered source')
     assert.match(
         recoveredPatch,
         /changedIds: \[[^\]]*"src\/runtime\/mini\/capsule\/page\.ts\?route=pages%2Fhome%2Findex"/

@@ -309,7 +309,8 @@ export async function createMiniDevHost({
                     hostActions.next({ kind: 'output', result: result })
                 },
                 rebuildStrategy: hmrMode.rebuildStrategy === 'always' ? 'always' : 'never',
-                watch: { skipWrite: false }
+                // Coalesce the filesystem events from one editor save before Rolldown scans the source.
+                watch: { skipWrite: false, watcher: { useDebounce: true } }
             }
         )
     }

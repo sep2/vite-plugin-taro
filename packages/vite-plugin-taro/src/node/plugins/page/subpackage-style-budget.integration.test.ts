@@ -5,7 +5,7 @@ import test from 'node:test'
 import { build } from 'vite'
 import { createMemoryBuildProject } from '../../tests/create-memory-build-project.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
-import { publishSourceGeneration } from '../../tests/publish-source-generation.ts'
+import { saveWatchedSource } from '../../tests/save-watched-source.ts'
 import vpt from '../../vpt.ts'
 import { pageStyleBytesKey } from '../mini/styles/page-style-bytes.ts'
 
@@ -149,7 +149,7 @@ test('CSS-only rebuilds refresh Page shell metadata before placement', { timeout
         ['', /^orders\//]
     ] as const) {
         completed = Promise.withResolvers<void>()
-        await publishSourceGeneration(cssFile, source)
+        await saveWatchedSource(cssFile, source)
         await completed.promise
         assert.match(lazyFile, location)
     }
