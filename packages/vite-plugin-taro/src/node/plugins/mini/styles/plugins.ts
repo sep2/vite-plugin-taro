@@ -98,18 +98,18 @@ export function createMiniStylePlugin(contract: Pick<MiniContract, 'styles'>): M
             /** Converts every JavaScript chunk and the reachable CSS projection with one authoritative class set. */
             async handler(_, bundle) {
                 // Step 1: preserve bundle order so finalized code can be assigned back by index without a second lookup map.
-                const chunks = Object.values(bundle).filter(
-                    (output): output is Rolldown.OutputChunk => output.type === 'chunk'
-                )
+                const chunks = Object.values(bundle).filter((output) => output.type === 'chunk')
                 // Step 2: finish all fallible CSS and JavaScript conversion before mutating any bundle output.
-                const finalized = await service.finalizeBuild(
-                    chunks.map((chunk) => ({ code: chunk.code, filename: chunk.fileName })),
-                    this
-                )
+                const artifacts = chunks.map((chunk) => ({ code: chunk.code, filename: chunk.fileName }))
+                const finalized = await service.finalizeBuild(artifacts, this)
 
-                // Step 3: commit the converted JavaScript as one completed result and discard now-invalid source maps.
+                // Step 3: class rewrites happen after filename hashing. Only unchanged chunks retain their cache guarantee.
                 chunks.forEach((chunk, index) => {
-                    chunk.code = finalized.javaScript[index]!
+                    const code = finalized.javaScript[index]!
+                    if (code !== artifacts[index]!.code) {
+                        chunk.code = code
+                        chunk.immutable = false
+                    }
                     chunk.map = null
                 })
 

@@ -135,8 +135,11 @@ export function createMiniDevelopmentPlugin(
                 }
             },
 
-            closeBundle() {
-                return host?.close()
+            closeBundle(error) {
+                // A failed generation runs closeBundle before onOutput. Keep its host alive to deliver the error and recover.
+                if (!error) {
+                    return host?.close()
+                }
             }
         },
         // Only serve rewrites the Page capsule: production must pass PageComponent directly to host.createPage(),

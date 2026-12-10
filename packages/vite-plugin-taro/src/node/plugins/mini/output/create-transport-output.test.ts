@@ -14,12 +14,14 @@ import type { PackageLocation } from '../placer/placement.ts'
 import { createTransportOutput } from './create-transport-output.ts'
 
 function createChunk(fileName: string, kind: MiniChunkKind): Rolldown.OutputChunk {
+    const preliminaryFileName = fileName.replace('-resolved', '-!~{001}~')
     return {
         type: 'chunk',
         code: '',
         name: fileName,
         fileName,
-        preliminaryFileName: fileName.replace('-resolved', '-!~{001}~'),
+        preliminaryFileName,
+        immutable: preliminaryFileName !== fileName,
         isEntry: false,
         isDynamicEntry: false,
         facadeModuleId: null,
@@ -68,6 +70,7 @@ test('emits compact deterministic routes with final physical paths and resolved 
         'app.json': {
             type: 'asset',
             fileName: 'app.json',
+            immutable: false,
             name: undefined,
             originalFileName: null,
             names: [],

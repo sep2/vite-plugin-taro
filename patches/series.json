@@ -17,7 +17,8 @@
             "patches/series/@tarojs__plugin-framework-react@4.3.3/02-mini-app-page-rendering.patch",
             "patches/series/@tarojs__plugin-framework-react@4.3.3/03-h5-router-container.patch",
             "patches/series/@tarojs__plugin-framework-react@4.3.3/04-page-prerender.patch",
-            "patches/series/@tarojs__plugin-framework-react@4.3.3/05-page-host-context.patch"
+            "patches/series/@tarojs__plugin-framework-react@4.3.3/05-page-host-context.patch",
+            "patches/series/@tarojs__plugin-framework-react@4.3.3/06-react-framework-runtime.patch"
         ]
     },
     {

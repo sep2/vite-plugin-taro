@@ -466,54 +466,56 @@ test('rejects a server without Vite bundled development ownership', async (conte
     )
 })
 
-test('rejects startup without removing the last complete output on failure', async () => {
-    const root = await createTestProject('output-failure-')
-    const pagePath = path.join(root, 'src/pages/home/index.tsx')
-    await mkdir(path.dirname(pagePath), { recursive: true })
-    await writeFile(path.join(root, 'src/app.tsx'), 'export default function App() { return null }\n')
-    await writeFile(path.join(path.dirname(pagePath), 'suffix.ts'), 'export const suffix = "";\n')
-    await writeFile(pagePath, renderPage('initial output failure'))
-    const oldOutput = path.join(root, 'dist/old.js')
-    const projectConfig = path.join(root, 'dist/project.config.json')
-    const projectPrivateConfig = path.join(root, 'dist/project.private.config.json')
-    await mkdir(path.dirname(oldOutput), { recursive: true })
-    await writeFile(oldOutput, 'previous successful output')
-    await writeFile(projectConfig, 'previous project config')
-    await writeFile(projectPrivateConfig, 'previous private config')
-    const failure = new Error('expected complete-output failure')
-    const failOutput: Plugin = {
-        name: 'test:fail-complete-output',
-        generateBundle() {
-            throw failure
+for (const hook of ['buildStart', 'generateBundle'] as const) {
+    test(`rejects startup and preserves the previous output on ${hook} failure`, { timeout: 20_000 }, async () => {
+        const root = await createTestProject('output-failure-')
+        const pagePath = path.join(root, 'src/pages/home/index.tsx')
+        await mkdir(path.dirname(pagePath), { recursive: true })
+        await writeFile(path.join(root, 'src/app.tsx'), 'export default function App() { return null }\n')
+        await writeFile(path.join(path.dirname(pagePath), 'suffix.ts'), 'export const suffix = "";\n')
+        await writeFile(pagePath, renderPage('initial output failure'))
+        const oldOutput = path.join(root, 'dist/old.js')
+        const projectConfig = path.join(root, 'dist/project.config.json')
+        const projectPrivateConfig = path.join(root, 'dist/project.private.config.json')
+        await mkdir(path.dirname(oldOutput), { recursive: true })
+        await writeFile(oldOutput, 'previous successful output')
+        await writeFile(projectConfig, 'previous project config')
+        await writeFile(projectPrivateConfig, 'previous private config')
+        const failure = new Error('expected startup failure')
+        const failOutput: Plugin = {
+            name: 'test:fail-startup',
+            [hook]() {
+                throw failure
+            }
         }
-    }
-    // This mutable journal proves the reducer logs the same output failure observed by startup.
-    const errors: string[] = []
-    const logger = createLogger('silent')
-    logger.error = (message) => {
-        errors.push(message)
-    }
-    const server = await createServer({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        customLogger: logger,
-        plugins: [failOutput, vpt(createOptions())],
-        build: { outDir: path.join(root, 'dist') },
-        server: { host: '127.0.0.1' }
-    })
+        // This mutable journal proves the reducer logs the same output failure observed by startup.
+        const errors: string[] = []
+        const logger = createLogger('silent')
+        logger.error = (message) => {
+            errors.push(message)
+        }
+        const server = await createServer({
+            root,
+            configFile: false,
+            logLevel: 'silent',
+            customLogger: logger,
+            plugins: [failOutput, vpt(createOptions())],
+            build: { outDir: path.join(root, 'dist') },
+            server: { host: '127.0.0.1' }
+        })
 
-    try {
-        await assert.rejects(() => server.listen(), /expected complete-output failure/)
-        assert.match(errors.join('\n'), /wx dev build failed/)
-        assert.equal(await readFile(oldOutput, 'utf8'), 'previous successful output')
-        assert.equal(await readFile(projectConfig, 'utf8'), 'previous project config')
-        assert.equal(await readFile(projectPrivateConfig, 'utf8'), 'previous private config')
-    } finally {
-        await server.close()
-        await rm(root, { force: true, recursive: true })
-    }
-})
+        try {
+            await assert.rejects(() => server.listen(), /expected startup failure/)
+            assert.match(errors.join('\n'), /wx dev build failed/)
+            assert.equal(await readFile(oldOutput, 'utf8'), 'previous successful output')
+            assert.equal(await readFile(projectConfig, 'utf8'), 'previous project config')
+            assert.equal(await readFile(projectPrivateConfig, 'utf8'), 'previous private config')
+        } finally {
+            await server.close()
+            await rm(root, { force: true, recursive: true })
+        }
+    })
+}
 
 test('emits ES2018 chunks and patches for dependencies with colliding class names', async (context) => {
     const streamSource = "export class ReadableStream { get value() { return 'initial stream' } }"

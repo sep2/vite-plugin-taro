@@ -63,6 +63,7 @@ function createChunk(fileName: string, moduleIds: string[]): Rolldown.OutputChun
         exports: [],
         fileName,
         preliminaryFileName: fileName,
+        immutable: false,
         modules: {},
         imports: [],
         dynamicImports: [],

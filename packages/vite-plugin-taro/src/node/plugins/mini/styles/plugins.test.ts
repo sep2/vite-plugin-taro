@@ -101,7 +101,7 @@ test('minifies the complete compiler stylesheet before later WX output hooks', a
                 '.app { margin: 1rem; }'
             ].join('\n'),
             'src/card.module.css': '.card { padding: 1px; }\n',
-            'src/pages/example/index.ts': "import './index.css'\n",
+            'src/pages/example/index.ts': "import './index.css'; console.log('lazy page')\n",
             'src/pages/example/index.css': '.page-marker { color: red; }\n'
         },
         'src/app.ts'
@@ -160,6 +160,9 @@ test('minifies the complete compiler stylesheet before later WX output hooks', a
     assert.match(javaScript, /mt-2_d5/)
     assert.doesNotMatch(javaScript, /mt-2\.5/)
     assert.ok(javaScript.includes(moduleClassName))
+    const chunks = result.output.filter((chunk) => chunk.type === 'chunk')
+    assert.equal(chunks.find((chunk) => chunk.code.includes('mt-2_d5'))?.immutable, false)
+    assert.equal(chunks.find((chunk) => chunk.code.includes('lazy page'))?.immutable, true)
 })
 
 for (const extension of ['wxss', 'acss', 'ttss']) {
