@@ -103,7 +103,7 @@
         "@babel/generator": "^8.1.5",
         "@babel/plugin-transform-dynamic-import": "^8.1.5",
         "@babel/plugin-transform-modules-commonjs": "^8.1.5",
-        "@babel/plugin-transform-modules-systemjs": "^8.1.5",
+        "@babel/plugin-transform-modules-systemjs": "^8.1.6",
         "@oxc-project/types": "0.160.0",
         "@tailwindcss-mangle/engine": "0.2.0",
         "@types/node": "^26.6.11",

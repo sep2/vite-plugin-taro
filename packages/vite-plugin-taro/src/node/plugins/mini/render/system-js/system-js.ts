@@ -44,7 +44,6 @@ type BindingVisitor = (id: BindingIdentifier, shorthand: boolean, initializer: E
 type ImportBinding = Readonly<{
     imported: string | null
     local: string
-    start: number
 }>
 
 type MutableDependency = {
@@ -60,7 +59,7 @@ type ModuleModel = Readonly<{
     functions: readonly OxcFunction[]
     generatedNames: ReturnType<typeof createGeneratedNames>
     hasTopLevelAwait: boolean
-    importBindings: ReadonlyMap<string, ImportBinding>
+    importBindings: ReadonlySet<string>
     lexicals: ReadonlyMap<string, LexicalBinding>
     /** Source-ordered module declarations; true denotes an iteration head rather than an initializer statement. */
     moduleVariables: ReadonlyMap<VariableDeclaration, boolean>
@@ -100,7 +99,7 @@ function analyzeModule(program: Program, filename: string): ModuleModel {
     const moduleVariables = new Map<VariableDeclaration, boolean>()
     // Repeated bare var declarations publish the same cell once at link time, in first declaration order.
     const bareVariables = new Set<string>()
-    const importBindings = new Map<string, ImportBinding>()
+    const importBindings = new Set<string>()
     const outerBindings = new Set<string>()
     const lexicals = new Map<string, LexicalBinding>()
     const scopes = createModuleScopes()
@@ -210,7 +209,7 @@ function analyzeModule(program: Program, filename: string): ModuleModel {
 function collectImport(
     declaration: ImportDeclaration,
     dependencyBySource: Map<string, MutableDependency>,
-    importBindings: Map<string, ImportBinding>,
+    importBindings: Set<string>,
     outerBindings: Set<string>,
     filename: string
 ): void {
@@ -232,10 +231,10 @@ function collectImport(
                 : specifier.type === 'ImportDefaultSpecifier'
                   ? 'default'
                   : null
-        const binding = { imported, local: specifier.local.name, start: declaration.start }
-        dependency.imports.push(binding)
-        importBindings.set(binding.local, binding)
-        outerBindings.add(binding.local)
+        const local = specifier.local.name
+        dependency.imports.push({ imported, local })
+        importBindings.add(local)
+        outerBindings.add(local)
     }
 }
 
@@ -600,28 +599,13 @@ function isAnonymousDefinition(expression: Expression): boolean {
 type ModuleBindings = ReturnType<typeof createModuleBindings>
 
 /** Rewrite the module declaration in its enclosing scope, before entering any class-name scope. */
-function rewriteModuleStatement(
-    node: Node,
-    editor: RolldownMagicString,
-    bindings: ModuleBindings,
-    model: ModuleModel
-): void {
+function rewriteModuleStatement(node: Node, editor: RolldownMagicString, bindings: ModuleBindings): void {
     switch (node.type) {
         case 'ImportDeclaration':
+        case 'ExportNamedDeclaration':
+            // Import and export lists describe module bindings; neither executes at its source position.
             editor.overwrite(node.start, node.end, '')
             break
-        case 'ExportNamedDeclaration': {
-            // Babel publishes each namespace alias at its export statement, in specifier order.
-            const publications = node.specifiers.map((specifier) => {
-                const local = moduleExportName(specifier.local)
-                const binding = model.importBindings.get(local)
-                return binding?.imported === null && binding.start < node.start
-                    ? exportCallWith(model.generatedNames.exportBinding, moduleExportName(specifier.exported), local)
-                    : ''
-            })
-            editor.overwrite(node.start, node.end, publications.join(''))
-            break
-        }
         case 'ClassDeclaration': {
             const local = node.id!.name
             const prefix = bindings.initialization(node, local, null)
@@ -675,7 +659,7 @@ function rewriteModule(
         enter(node, parent) {
             if (parent?.type === 'Program') {
                 earliest = node.type === 'FunctionDeclaration' ? 0 : node.start
-                rewriteModuleStatement(node, editor, bindings, model)
+                rewriteModuleStatement(node, editor, bindings)
             }
             model.scopes.enter(node)
             if (isThisBoundary(node)) {
@@ -858,8 +842,7 @@ function renderEarlyExports(model: ModuleModel, functionNames: ReadonlySet<strin
 function renderForwardTracker(model: ModuleModel): string {
     const { publishedImports, updateImport } = model.generatedNames
     for (const local of model.exportNamesByLocal.keys()) {
-        const binding = model.importBindings.get(local)
-        if (binding && binding.imported !== null) {
+        if (model.importBindings.has(local)) {
             return `var ${publishedImports}={__proto__:null};function ${updateImport}(k,v){if(k in ${publishedImports}&&Object.is(${publishedImports}[k],v))return false;${publishedImports}[k]=v;return true}`
         }
     }
@@ -874,11 +857,13 @@ function renderSetter(dependency: MutableDependency, model: ModuleModel): string
     )
     const forwards = dependency.imports.flatMap(({ imported, local }) => {
         const aliases = model.exportNamesByLocal.get(local)
-        return aliases && imported !== null ? [{ imported, local, aliases }] : []
+        return aliases ? [{ imported, local, aliases }] : []
     })
-    // A named binding may still be absent on a partially initialized dependency.
-    const changed = (imported: string, local: string): string =>
-        `${JSON.stringify(imported)} in ${ns}&&${updateImport}(${JSON.stringify(local)},${local})`
+    // The setter receives the namespace itself; its named bindings may not have been initialized yet.
+    const changed = (imported: string | null, local: string): string => {
+        const present = imported === null ? '' : `${JSON.stringify(imported)} in ${ns}&&`
+        return `${present}${updateImport}(${JSON.stringify(local)},${local})`
+    }
     if (forwards.length === 1 && forwards[0].aliases.length === 1) {
         const { imported, local, aliases } = forwards[0]
         assignments.push(`if(${changed(imported, local)}){${exportCallWith(exportBinding, aliases[0], local)}}`)

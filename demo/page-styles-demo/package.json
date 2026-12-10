@@ -23,7 +23,7 @@
         "@types/node": "^26.6.11",
         "@types/react": "^19.3.3",
         "cross-env": "^10.1.0",
-        "sass": "^1.108.2",
+        "sass": "^1.109.0",
         "typescript": "^7.0.2",
         "vite": "8.4.1"
     }

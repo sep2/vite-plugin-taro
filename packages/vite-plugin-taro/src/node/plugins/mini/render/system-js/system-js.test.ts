@@ -25,7 +25,7 @@ type Instance = Readonly<{
     publications: readonly string[]
 }>
 
-/** Babel is retained only as the semantic oracle for observable SystemJS behavior and publication order. */
+/** Babel supplies reference SystemJS registrations for the differential tests. */
 const babelPlugins: PluginItem[] = [transformDynamicImport, transformModulesSystemjs as PluginTarget]
 
 test('matches Babel for mutable exports, aliases, shadowing, and declaration-time functions', async () => {
@@ -356,41 +356,29 @@ test('forwards live imports in a real Rolldown graph with the same values as nat
     }
 })
 
-test('matches Babel namespace setter and export timing, including aliases around executable statements', () => {
+test('links namespace aliases independently of export order, with the same identity as native ESM', async () => {
+    const dependencyUrl = 'data:text/javascript,export const value = 1;'
     const source = `
         export { ns as preceding };
-        import * as ns from 'dep';
+        import * as ns from ${JSON.stringify(dependencyUrl)};
         export { ns as first };
         const saved = ns;
         export { saved, ns as second, ns as "third-alias" };
     `
-    const dependency = { value: 1 }
-    function trace([, declare]: Registration) {
-        // Capture the public declaration and each publication across setter and execution boundaries.
-        const calls: unknown[] = []
-        const declaration = declare((name, value) => calls.push([name, value]), {
-            import: async () => dependency,
-            meta: { url: 'entry' }
-        })
-        const setter = declaration.setters?.[0]
-        assert.ok(setter)
-        setter(dependency)
-        calls.push('execute')
-        declaration.execute()
-        calls.push('update')
-        setter(dependency)
-        return { keys: Object.keys(declaration).sort(), calls }
+    const dependency: ModuleNamespace = await import(dependencyUrl)
+    const native: ModuleNamespace = await import(`data:text/javascript,${encodeURIComponent(source)}`)
+    const capsule = await instantiate(
+        evaluateCommonJsRegistration(compile(source).code),
+        new Map([[dependencyUrl, dependency]])
+    )
+
+    assert.deepEqual(Object.keys(capsule.namespace).sort(), Object.keys(native).sort())
+    for (const alias of ['preceding', 'first', 'second', 'third-alias']) {
+        assert.equal(capsule.beforeExecute[alias], dependency)
+        assert.equal(capsule.namespace[alias], native[alias])
     }
-    const babel = trace(evaluateSystemRegistration(compileWithBabel(source)))
-    assert.deepEqual(babel.calls, [
-        'execute',
-        ['first', dependency],
-        ['saved', dependency],
-        ['second', dependency],
-        ['third-alias', dependency],
-        'update'
-    ])
-    assert.deepEqual(trace(evaluateCommonJsRegistration(compile(source).code)), babel)
+    assert.equal(Object.hasOwn(capsule.beforeExecute, 'saved'), false)
+    assert.equal(capsule.namespace.saved, native.saved)
 })
 
 for (const mode of ['sync', 'async'] as const) {
@@ -408,7 +396,7 @@ for (const mode of ['sync', 'async'] as const) {
                     [
                         consumer,
                         register(
-                            `import * as ns from "${provider}"; const captured = ns; function read() { return ns; } export { captured, read };`
+                            `export { ns as forwarded }; import * as ns from "${provider}"; const captured = ns; function read() { return ns; } export { captured, read };`
                         )
                     ]
                 ]),
@@ -418,6 +406,7 @@ for (const mode of ['sync', 'async'] as const) {
             const view = await load(consumer)
             assert.ok(Object.hasOwn(view, 'captured'))
             assert.equal(view.captured, undefined)
+            assert.equal(view.forwarded, namespace)
             assert.equal(requireFunction(view.read)(), namespace)
         })
     }
