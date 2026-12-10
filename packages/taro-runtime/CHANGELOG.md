@@ -1,5 +1,16 @@
 # vite-plugin-taro-runtime
 
+## 0.8.18
+
+### 变更
+
+- fbbfd1d3：H5 视频播放依赖 `hls.js` 更新至 `^1.7.5`，日历导出依赖 `ics` 更新至 `^3.12.4`。
+- cced8c18：小程序的 React 框架运行时仅加载 React 渲染器，修复开发服务器启动时尝试解析 `preact` 导致的构建失败。
+
+### 升级说明
+
+运行时随插件从 `0.8.17` 自动升级到 `0.8.18`。使用插件的项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.18 vite@8.4.2`；直接依赖运行时的项目请执行 `pnpm add --save-exact vite-plugin-taro-runtime@0.8.18`。
+
 ## 0.8.17
 
 ### 变更

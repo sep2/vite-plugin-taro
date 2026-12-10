@@ -1,5 +1,21 @@
 # create-vite-taro
 
+## 0.8.18
+
+### 变更
+
+- cced8c18：默认模板使用 Vite `8.4.2`，与插件要求的版本一致。
+
+### 升级说明
+
+生成器从 `0.8.17` 升级到 `0.8.18`。使用新版模板创建项目：
+
+```sh
+pnpm create vite-taro@0.8.18 my-app
+```
+
+已有项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.18 vite@8.4.2`。如果项目固定了 Rolldown，请先将其覆盖版本改为 `1.4.0`。
+
 ## 0.8.17
 
 ### 变更
