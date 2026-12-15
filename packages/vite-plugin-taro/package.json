@@ -99,14 +99,14 @@
         "vite": "8.4.2"
     },
     "devDependencies": {
-        "@babel/core": "^8.1.5",
-        "@babel/generator": "^8.1.5",
+        "@babel/core": "^8.1.7",
+        "@babel/generator": "^8.1.7",
         "@babel/plugin-transform-dynamic-import": "^8.1.5",
         "@babel/plugin-transform-modules-commonjs": "^8.1.5",
         "@babel/plugin-transform-modules-systemjs": "^8.1.6",
         "@oxc-project/types": "0.161.0",
         "@tailwindcss-mangle/engine": "0.2.0",
-        "@types/node": "^26.6.11",
+        "@types/node": "^26.6.12",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "@types/react-refresh": "^0.14.7",

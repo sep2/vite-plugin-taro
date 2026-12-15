@@ -22,18 +22,21 @@ overrides:
   '@tarojs/helper@4.3.3>@swc/core': '-'
   '@tarojs/helper@4.3.3>@swc/register': '-'
   # Use patched glob and minimatch versions throughout c8's coverage file selection.
-  'test-exclude@8.0.0>glob': 14.0.7
-  'test-exclude@8.0.0>minimatch': 11.0.10
-  'glob@14.0.7>minimatch': 11.0.10
+  'test-exclude@8.0.0>glob': 14.0.9
+  'test-exclude@8.0.0>minimatch': 11.0.13
+  'glob@14.0.9>minimatch': 11.0.13
+  # Starlight provides the Markdown processor peer for MDX 8.2 alongside Astro 7.5.
+  '@astrojs/starlight@0.43.3>@astrojs/markdown-satteri': ^0.5.0
+  # Use the patched selector parser on both paths through Astro's SVG optimizer.
+  'svgo@4.1.0>css-what': 8.1.0
+  'css-select@6.0.0>css-what': 8.1.0
   # VPT uses Rolldown and Vite's style pipeline rather than Taro's compiler utilities.
   '@tarojs/runner-utils@4.3.3>rollup': '-'
   '@tarojs/runner-utils@4.3.3>scss-bundle': '-'
   # The runtime build copies H5 APIs and metadata, never the upstream Babel-based compiler entry.
   '@tarojs/plugin-platform-h5@4.3.3>babel-plugin-transform-taroapi': '-'
-
-peerDependencyRules:
-  allowedVersions:
-    '@tarojs/taro@4.3.3>@types/react': '^19.0.0'
+  # Taro's optional React types peer also supports the workspace's React 19 renderer.
+  '@tarojs/taro@4.3.3>@types/react:peer': '^18 || ^19'
 
 allowBuilds:
   '@biomejs/biome': false

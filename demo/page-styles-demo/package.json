@@ -20,7 +20,7 @@
     },
     "devDependencies": {
         "@taroify/core": "1.1.0",
-        "@types/node": "^26.6.11",
+        "@types/node": "^26.6.12",
         "@types/react": "^19.3.3",
         "cross-env": "^10.1.0",
         "sass": "^1.109.0",

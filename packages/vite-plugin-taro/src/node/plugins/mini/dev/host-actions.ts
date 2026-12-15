@@ -1,8 +1,7 @@
 import { catchError, concatMap, defer, EMPTY, filter, firstValueFrom, lastValueFrom, map, Subject } from 'rxjs'
 
 type ActionEnvelope<Action> =
-    | Readonly<{ kind: 'action'; action: Action }>
-    | Readonly<{ kind: 'barrier'; resolve: () => void }>
+    Readonly<{ kind: 'action'; action: Action }> | Readonly<{ kind: 'barrier'; resolve: () => void }>
 
 export type HostActions<Action> = Readonly<{
     complete: () => Promise<void>
