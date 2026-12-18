@@ -9,7 +9,6 @@ import { createLogger, createServer } from 'vite'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import { createWxMiniContract } from '../../wx/plugins.ts'
-import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import { hmrEndpointPath } from './hmr-protocol.ts'
@@ -32,16 +31,13 @@ const devHostHarnessKey = '__vptDevHostTestHarness__'
 
 const runtimeFile = resolveVptRuntime('wx/dev/devtools-runtime')
 
-const contract = {
-    options: {
-        target: 'wx',
-        app: 'src/app.tsx',
-        pages: [],
-        appJson: {},
-        projectConfigJson: {}
-    },
-    styles: { ext: '.wxss' }
-} satisfies Pick<MiniContract, 'options' | 'styles'>
+const wx = createWxMiniContract({
+    target: 'wx',
+    app: 'src/app.tsx',
+    pages: [],
+    appJson: {},
+    projectConfigJson: {}
+})
 
 async function importDevHost(dev: SyntheticDev): Promise<CreateMiniDevHost> {
     const devHostUrl = `${new URL('./dev-host.ts', import.meta.url).href}?synthetic-dev-host-test=${Date.now()}`
@@ -173,19 +169,17 @@ test('reduces synthetic engine update variants and unknown host failures without
     const originalAddress = httpServer.address
 
     try {
-        const wx = createWxMiniContract(contract.options)
         const host = await createMiniDevHost({
-            server: server,
-            contract: contract,
-            styles: styles,
-            getProject: () => ({
+            server,
+            styles,
+            project: {
                 contract: {
                     ...wx,
                     output: { ...wx.output, generateProjectSkeleton: () => [] }
                 },
                 pages: [],
                 getModuleInfo: () => null
-            }),
+            },
             hmrMode: createDevtoolsHmrMode(runtimeFile)
         })
         const bundledDev = requireBundledDev(server.environments.client.bundledDev)

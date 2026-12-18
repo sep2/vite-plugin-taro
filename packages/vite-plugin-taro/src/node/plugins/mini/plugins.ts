@@ -23,7 +23,7 @@ import {
 } from './module/module.ts'
 import { createMiniNativeComponentPlugin } from './native/create-mini-native-component-plugin.ts'
 import { createTransportOutput } from './output/create-transport-output.ts'
-import { createOutputFiles } from './output/files.ts'
+import { createBuildAppStyle, createOutputFiles } from './output/files.ts'
 import { createMiniOverridePlugin } from './override/create-mini-override-plugin.ts'
 import { createMiniPlacementPlugin, type MiniPlacementPlugin } from './placer/placer.ts'
 import { createMiniPolyfillPlugin } from './polyfill/create-mini-polyfill-plugin.ts'
@@ -194,8 +194,8 @@ function createMiniPlugin(
                 // declare only surviving package roots in app.json. The standalone global provider is emitted separately
                 // after this hook; it has no graph edges, native components, or subpackage ownership to plan.
                 const subpackages = placer.getSubpackages()
-                const factoryMode =
-                    this.environment.config.command === 'serve' && contract.options.hmr?.mode !== 'rebuild'
+                const { command, isProduction } = this.environment.config
+                const factoryMode = command === 'serve' && contract.options.hmr?.mode !== 'rebuild'
 
                 // Emit after minification so native loaders always receive quoted literal paths, without a repair pass.
                 for (const file of createTransportOutput({
@@ -211,12 +211,15 @@ function createMiniPlugin(
                 if (factoryMode) {
                     return
                 }
+                if (command === 'build') {
+                    this.emitFile(createBuildAppStyle(contract.styles.ext))
+                }
                 const outputFiles = await createOutputFiles({
                     bundle,
                     contract,
                     pages: resolver.pages,
                     subpackages,
-                    isProduction: this.environment.config.isProduction,
+                    isProduction,
                     getModuleInfo: (moduleId) => this.getModuleInfo(moduleId),
                     getPackageLocation: placer.getPackageLocation
                 })

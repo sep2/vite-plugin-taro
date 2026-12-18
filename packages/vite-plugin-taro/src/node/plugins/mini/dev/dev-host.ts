@@ -11,7 +11,6 @@ import {
 } from '../../../../runtime/mini/dev/hmr-protocol.ts'
 import { cleanOutputFiles } from '../../../utils/clean-output-files.ts'
 import { dev } from '../../../utils/vite-rolldown.ts'
-import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { FactoryDelivery } from './factory-delivery.ts'
@@ -41,32 +40,32 @@ type HostAction =
 /** A single physical writer serializes compiler outputs, socket receipts and native file changes. */
 export async function createMiniDevHost({
     server,
-    contract,
+    project,
     styles,
-    hmrMode,
-    getProject
+    hmrMode
 }: {
     server: ViteDevServer
-    contract: Pick<MiniContract, 'options' | 'styles'>
+    project: FactoryProject
     styles: Pick<MiniStyleService, 'finalizeUpdate' | 'getStyleBytes'>
     hmrMode: MiniHmrMode
-    getProject: () => FactoryProject
 }): Promise<MiniDevHost> {
+    const { contract, pages } = project
     const bundledDev = requireBundledDev(server.environments.client.bundledDev)
     const outDir = path.resolve(server.config.root, server.config.build.outDir)
     const write = (name: string, source: string | Uint8Array) => writeDevelopmentFile(outDir, name, source)
     const patchMode = hmrMode.rebuildStrategy === 'never'
     const appStyle = appStyleName(contract.styles.ext)
+    const globalStyle = globalStyleName(contract.styles.ext)
     const initial = Promise.withResolvers<void>()
     const factories = createFactoryGraphPlugin()
     // A complete baseline starts a new delivery session and ends any pending recovery.
     let delivery = new FactoryDelivery<WebSocketClient>()
     let rebuilding = false
-    // Startup cleanup must preserve assets Rolldown delivers separately from the output bundle.
-    let startup: { additionalAssets: string[] } | undefined = { additionalAssets: [] }
+    // Rolldown can publish assets outside its bundle. Only the first complete output needs a cleanup list.
+    let startupAssets: string[] | undefined = []
     const actions = createHostActions<HostAction>(apply, (action, error) => {
         logMiniError(server.config.logger, `${contract.options.target} HMR ${action.kind} failed`, error)
-        if (startup) {
+        if (startupAssets) {
             initial.reject(error)
         } else if (action.kind === 'publish') {
             rebuild('factory publication failed')
@@ -99,7 +98,7 @@ export async function createMiniDevHost({
             onAdditionalAssets: async ({ output }) => {
                 for (const file of output) {
                     if (file.type === 'asset') {
-                        startup?.additionalAssets.push(file.fileName)
+                        startupAssets?.push(file.fileName)
                         await write(file.fileName, file.source)
                     }
                 }
@@ -158,29 +157,15 @@ export async function createMiniDevHost({
             await write(hmrInfoFileName, renderHmrInfo({ buildId, endpoint: createSocketEndpoint(server, port) }))
         }
         // DevTools treats the App stylesheet as the commit marker for a complete project.
-        await write(appStyle, renderDevelopmentAppStyle(globalStyleName(contract.styles.ext), buildId))
+        await write(appStyle, renderDevelopmentAppStyle(globalStyle, buildId))
     }
 
-    async function buildFactories(output: RolldownOutput, generation: number, graph: FactoryGraph) {
-        const project = getProject()
+    async function buildFactories(generation: number, graph: FactoryGraph) {
         const packets = await graph.render(engine, generation)
         const finalized = await styles.finalizeUpdate(packets, write)
         const files = await createFactoryOutput(project, server.config, finalized, generation, styles.getStyleBytes)
         await Promise.all(files.map((file) => write(file.fileName!, file.source)))
-        if (startup) {
-            cleanOutputFiles(outDir, [
-                ...output.output.map((file) => file.fileName),
-                ...startup.additionalAssets,
-                ...files.map((file) => file.fileName!),
-                globalStyleName(contract.styles.ext),
-                ...project.pages.map((page) => page.styleName),
-                project.contract.output.projectConfigFilename,
-                project.contract.output.projectPrivateConfigFilename,
-                appStyle,
-                hmrInfoFileName,
-                ...(hmrMode.initialFile ? [hmrMode.initialFile.fileName] : [])
-            ])
-        }
+        return files
     }
 
     async function publish(update: Extract<BindingHmrUpdate, { type: 'Changed' }>, graph: FactoryGraph) {
@@ -197,18 +182,31 @@ export async function createMiniDevHost({
                 rebuilding = false
                 if (action.output instanceof Error) {
                     logMiniError(server.config.logger, `${contract.options.target} dev build failed`, action.output)
-                    if (startup) {
+                    if (startupAssets) {
                         initial.reject(action.output)
                     }
                     return
                 }
                 delivery = new FactoryDelivery()
                 await engine.ensureCurrentBuildFinish()
-                if (action.graph) {
-                    await buildFactories(action.output, action.generation, action.graph)
+                const factoryFiles = action.graph ? await buildFactories(action.generation, action.graph) : []
+                if (startupAssets) {
+                    // Retain project settings, last-good styles and the host's commit marker until publication.
+                    cleanOutputFiles(outDir, [
+                        ...action.output.output.map((file) => file.fileName),
+                        ...startupAssets,
+                        ...factoryFiles.map((file) => file.fileName!),
+                        contract.output.projectConfigFilename,
+                        contract.output.projectPrivateConfigFilename,
+                        appStyle,
+                        globalStyle,
+                        ...pages.map((page) => page.styleName),
+                        ...(patchMode ? [hmrInfoFileName] : []),
+                        ...(hmrMode.initialFile ? [hmrMode.initialFile.fileName] : [])
+                    ])
                 }
                 await publishIdentity()
-                startup = undefined
+                startupAssets = undefined
                 initial.resolve()
                 return
             }

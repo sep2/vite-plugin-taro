@@ -6,6 +6,15 @@ import { createNativeComponentOutput } from '../native/create-native-component-o
 import type { PackageLocation } from '../placer/placement.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 
+/** Builds use a static import. The development host publishes the App stylesheet with the build ID. */
+export function createBuildAppStyle(ext: string): Rolldown.EmittedAsset {
+    return {
+        type: 'asset',
+        fileName: appStyleName(ext),
+        source: `@import "./${globalStyleName(ext)}";\n`
+    }
+}
+
 /** Creates every compiler-owned Mini Program file derived from the final Rolldown bundle. */
 export async function createOutputFiles({
     bundle,
@@ -27,11 +36,6 @@ export async function createOutputFiles({
     const nativeOutput = await createNativeComponentOutput({ bundle, getModuleInfo, getPackageLocation })
 
     return [
-        {
-            type: 'asset',
-            fileName: appStyleName(contract.styles.ext),
-            source: `@import "./${globalStyleName(contract.styles.ext)}";\n`
-        },
         ...contract.output.generateProjectSkeleton(
             {
                 pages,

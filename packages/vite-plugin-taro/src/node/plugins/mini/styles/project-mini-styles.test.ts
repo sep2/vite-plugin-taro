@@ -36,6 +36,33 @@ function createFixture(entries: Parameters<typeof projectMiniStyles>[0]) {
     }
 }
 
+test('reads only modules that can contribute another stylesheet', (t) => {
+    const fixture = createFixture(createMiniStyleEntries('/app.js', ['/page.js'], '.wxss'))
+    const reads = t.mock.method(fixture.graph, 'get')
+    fixture.project(true)
+    fixture.project(false)
+    assert.equal(reads.mock.callCount(), 0)
+
+    fixture.module('/app.js', ['/shared.js'], [])
+    fixture.module('/shared.js', ['/global.css'], [])
+    fixture.module('/page.js', ['/shared.js', '/page.css'], ['/lazy.js'])
+    fixture.style('/global.css', '.global {}', undefined)
+    fixture.project(true)
+    assert.deepEqual(
+        reads.mock.calls.map(({ arguments: [id] }) => id),
+        ['/app.js', '/shared.js', '/global.css']
+    )
+
+    reads.mock.resetCalls()
+    fixture.style('/page.css', '.page {}', undefined)
+    const projection = fixture.project(true)
+    assert.equal(projection.pageEntries[0]!.css, '.page {}')
+    assert.deepEqual(
+        reads.mock.calls.map(({ arguments: [id] }) => id),
+        ['/app.js', '/shared.js', '/global.css', '/page.js', '/page.css']
+    )
+})
+
 test('keeps App styles global and Page-shared component styles in each consumer', () => {
     const entries = createMiniStyleEntries('/app.js', ['/page.js?route=first', '/page.js?route=second'], '.wxss')
     const originalEntries = structuredClone(entries)

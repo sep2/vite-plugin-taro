@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import test from 'node:test'
-import { type Rolldown, resolveConfig } from 'vite'
-import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
+import { resolveConfig } from 'vite'
 import type { MiniContract, RuntimeContract } from '../mini-contract.ts'
 import { pageComponentId } from '../module/module.ts'
-import { resolveMiniPage } from '../resolve/resolve-mini-page.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
-import { createMiniDevelopmentPlugin, removeDevelopmentAppStyle } from './plugins.ts'
+import { createMiniDevelopmentPlugin } from './plugins.ts'
 
 const runtimeModules = {
     devtoolsHmrRuntime: '/runtime/devtools-hmr.ts',
@@ -118,74 +114,4 @@ test('reports a Page capsule whose component cannot be resolved', async () => {
         ),
         /Failed to resolve PageComponent imported by/
     )
-})
-
-test('cleans the first written output using resolved pages and preserves host-owned page styles', async (context) => {
-    const root = createMemoryTestProject(context)
-    const outDir = path.join(root, 'dist')
-    const preserved = [
-        'emitted.txt',
-        contract.output.projectConfigFilename,
-        contract.output.projectPrivateConfigFilename,
-        'app.native.css',
-        'assets/global.native.css',
-        'pages/resolved/index.native.css'
-    ]
-    const obsolete = ['obsolete.js', 'pages/stale/index.css']
-    for (const fileName of [...preserved, ...obsolete]) {
-        const filename = path.join(outDir, fileName)
-        mkdirSync(path.dirname(filename), { recursive: true })
-        writeFileSync(filename, fileName)
-    }
-
-    const config = await resolveConfig(
-        {
-            root,
-            configFile: false,
-            plugins: createMiniDevelopmentPlugin(
-                { ...contract, options: { ...contract.options, hmr: { mode: 'rebuild' } } },
-                createMiniStylePlugin(contract),
-                [resolveMiniPage({ path: 'index', subpackage: 'pages/resolved' }, contract.styles.ext)]
-            ),
-            build: { outDir: 'dist' }
-        },
-        'serve'
-    )
-    const plugin = config.plugins.find((candidate) => candidate.name === 'vpt:mini-dev')
-    const writeBundle = plugin?.writeBundle
-    assert.ok(writeBundle && typeof writeBundle === 'object')
-    const hookContext = { environment: { config } }
-    const bundle = {
-        'emitted.txt': {
-            type: 'asset',
-            fileName: 'emitted.txt',
-            source: 'emitted.txt'
-        }
-    } satisfies Record<string, Pick<Rolldown.OutputAsset, 'type' | 'fileName' | 'source'>>
-    await Reflect.apply(writeBundle.handler, hookContext, [{}, bundle])
-    for (const fileName of preserved) {
-        assert.equal(readFileSync(path.join(outDir, fileName), 'utf8'), fileName)
-    }
-    for (const fileName of obsolete) {
-        assert.equal(existsSync(path.join(outDir, fileName)), false)
-    }
-    assert.equal(existsSync(path.join(outDir, 'pages/stale')), true)
-
-    const laterFile = path.join(outDir, 'later.txt')
-    writeFileSync(laterFile, 'retained across recovery builds')
-    await Reflect.apply(writeBundle.handler, hookContext, [{}, {}])
-    assert.equal(existsSync(laterFile), true)
-})
-
-test('transfers the App style entry from complete output to the development host', () => {
-    const appStyle = { type: 'asset', source: '@import "./assets/global.native.css";\n' }
-    const globalStyle = { type: 'asset', source: '.app {}' }
-    const bundle = {
-        'app.native.css': appStyle,
-        'assets/global.native.css': globalStyle
-    }
-
-    removeDevelopmentAppStyle(bundle, 'app.native.css')
-
-    assert.deepEqual(bundle, { 'assets/global.native.css': globalStyle })
 })

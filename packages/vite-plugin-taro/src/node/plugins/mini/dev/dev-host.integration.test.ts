@@ -14,7 +14,7 @@ import { sendRuntimeReport } from '../../../tests/send-runtime-report.ts'
 import { waitForInterpreterPatch } from '../../../tests/wait-for-interpreter-patch.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
-import type { MiniContract } from '../mini-contract.ts'
+import { createWxMiniContract } from '../../wx/plugins.ts'
 import { miniAppCapsuleId, miniPageCapsuleId } from '../module/module.ts'
 import { pageStyleBytesKey } from '../styles/page-style-bytes.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
@@ -183,6 +183,7 @@ async function startDevFixture(
                     generateBundle: {
                         order: 'post',
                         handler(_output, bundle) {
+                            assert.equal(bundle['app.wxss'], undefined, 'Only the host publishes the App build marker')
                             const app = bundle['app-capsule.js']
                             const page = bundle[pageCapsuleFileName]
                             assert.ok(app?.type === 'chunk' && page?.type === 'chunk')
@@ -242,6 +243,8 @@ async function startDevFixture(
         // listen() binds before its metadata transaction finishes; the App marker is the completed baseline boundary.
         await waitForFile(oldAppStyle, (source) => source.includes('vpt-build:'), maximumWaitAttempts)
         assert.equal(await readExistingFile(oldFile), undefined, 'Initial output must remove obsolete files')
+        assert.equal((await stat(oldDirectory)).ino, directoryInode)
+        assert.equal(await readFile(projectPrivateConfigPath, 'utf8'), 'previous private config')
     } catch (error) {
         await server.close()
         await rm(root, { force: true, recursive: true })
@@ -425,10 +428,7 @@ async function openHmrSocket(info: HmrInfo): Promise<WebSocket> {
 }
 
 test('rejects a server without Vite bundled development ownership', async (context) => {
-    const contract = {
-        options: createOptions(),
-        styles: { ext: '.wxss' }
-    } satisfies Pick<MiniContract, 'options' | 'styles'>
+    const contract = createWxMiniContract(createOptions())
     const server = await createServer({
         configFile: false,
         logLevel: 'silent',
@@ -441,11 +441,10 @@ test('rejects a server without Vite bundled development ownership', async (conte
     await assert.rejects(
         () =>
             createMiniDevHost({
-                server: server,
-                contract: contract,
+                server,
+                project: { contract, pages: [], getModuleInfo: () => assert.fail('No projection without a compiler') },
                 styles: createMiniStylePlugin(contract),
-                hmrMode: createDevtoolsHmrMode(runtimeFile),
-                getProject: () => assert.fail('No projection without a compiler')
+                hmrMode: createDevtoolsHmrMode(runtimeFile)
             }),
         /Vite did not create the Mini Program bundled-development environment/
     )
@@ -1403,6 +1402,9 @@ test('rebuild mode replaces complete output without creating patch transport art
     assert.equal(await readExistingFile(fixture.infoPath), undefined)
     assert.equal(await readExistingFile(fixture.patchesPath), undefined)
 
+    assert.equal(await readFile(path.join(fixture.outDir, 'project.config.json'), 'utf8'), 'previous project config')
+    const liveFile = path.join(fixture.outDir, 'obsolete/nested/live.txt')
+    await writeFile(liveFile, 'created after startup')
     const marker = 'complete rebuild generation'
     await saveWatchedSource(fixture.pagePath, renderPage(marker))
     const rebuiltAppStyle = await waitForFile(
@@ -1414,6 +1416,8 @@ test('rebuild mode replaces complete output without creating patch transport art
     assert.ok((await readFile(path.join(fixture.outDir, pageCapsuleFileName), 'utf8')).includes(marker))
 
     const javaScriptOutput = (await fixture.readJavaScript()).join('\n')
+    assert.equal(await readFile(liveFile, 'utf8'), 'created after startup')
+    await rm(liveFile)
     assert.match(rebuiltAppStyle, /vpt-build:/)
     assert.doesNotMatch(javaScriptOutput, /hmr\/(?:info|patches)\.js/)
     assert.equal(await readExistingFile(fixture.infoPath), undefined)

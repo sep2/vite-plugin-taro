@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { normalizePath, type PluginOption, transformWithOxc } from 'vite'
-import { cleanOutputFiles } from '../../../utils/clean-output-files.ts'
+import { normalizePath, type PluginOption, type Rolldown, transformWithOxc } from 'vite'
 import { esTarget } from '../../../utils/constant.ts'
 import { isClientEnvironment } from '../../../utils/is-client-environment.ts'
 import { memoize } from '../../../utils/memoize.ts'
@@ -12,7 +11,6 @@ import type { MiniContract } from '../mini-contract.ts'
 import { miniAppCapsuleId, miniPageCapsuleId, pageComponentId, rolldownRuntimeId } from '../module/module.ts'
 import { replaceExactlyOnce } from '../skeleton/skeleton-utils.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
-import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { createMiniViteClientPlugin } from './create-mini-vite-client-plugin.ts'
 import { createMiniDevHost, type MiniDevHost } from './dev-host.ts'
 import type { FactoryProject } from './factory-output.ts'
@@ -37,10 +35,8 @@ export function createMiniDevelopmentPlugin(
 
     // configureServer and closeBundle share the host for this server's lifetime.
     let host: MiniDevHost | null = null
-    // Clean once per server: recovery builds may reuse unchanged files without re-emitting them.
-    let initialOutputPending = true
-    // Only the current compiler context can resolve module metadata discovered by lazy compilation.
-    let project: FactoryProject
+    // Each complete render supplies the context for modules discovered during lazy compilation.
+    let context: Rolldown.PluginContext
     return [
         {
             name: 'vpt:mini-dev',
@@ -78,51 +74,20 @@ export function createMiniDevelopmentPlugin(
                 // asks bundledDev to create its hard-coded skip-write DevEngine.
                 order: 'post',
                 async handler(server) {
-                    // The former startup cleanup removed live Page files before the replacement build. On fast restarts,
-                    // DevTools could reload the App yet stop observing subsequent Page patches; do not unlink here.
                     host = await createMiniDevHost({
-                        server: server,
-                        contract: contract,
-                        styles: styles,
-                        hmrMode: hmrMode,
-                        getProject: () => project
+                        server,
+                        styles,
+                        hmrMode,
+                        project: { contract, pages, getModuleInfo: (id) => context.getModuleInfo(id) }
                     })
                 }
             },
 
             generateBundle: {
                 order: 'post',
-                async handler(_, bundle) {
-                    // The host publishes the App stylesheet once the complete project is ready.
-                    if (hmrMode.rebuildStrategy === 'never') {
-                        project = { contract, pages, getModuleInfo: (id) => this.getModuleInfo(id) }
-                    }
-                    removeDevelopmentAppStyle(bundle, appStyleName(contract.styles.ext))
-
-                    await emitMiniPublicAssets(this)
-                }
-            },
-
-            writeBundle: {
-                order: 'post',
-                handler(_, bundle) {
-                    if (!initialOutputPending || hmrMode.rebuildStrategy === 'never') {
-                        return
-                    }
-                    // These files are owned by DevTools or the host, not necessarily emitted in Rolldown's bundle.
-                    const hostFiles = [
-                        contract.output.projectConfigFilename,
-                        contract.output.projectPrivateConfigFilename,
-                        appStyleName(contract.styles.ext),
-                        globalStyleName(contract.styles.ext),
-                        ...pages.map((page) => page.styleName)
-                    ]
-
-                    // Remove obsolete files only after the new output has been written, retaining project settings and
-                    // host-published files. Until then (or if startup fails), the previous output remains available.
-                    const { root, build } = this.environment.config
-                    cleanOutputFiles(path.resolve(root, build.outDir), [...Object.keys(bundle), ...hostFiles])
-                    initialOutputPending = false
+                handler() {
+                    context = this
+                    return emitMiniPublicAssets(this)
                 }
             },
 
@@ -181,29 +146,6 @@ export function createMiniDevelopmentPlugin(
         ...hmrMode.plugins,
         ...createMiniReactRefreshTransforms()
     ]
-}
-
-/**
- * Transfers development ownership of the App stylesheet from complete output to the dev host.
- *
- * The ordinary output hook emits the static production wrapper during every complete build. In development, the existing
- * physical wrapper instead contains the previous complete-build marker. If the static asset remained in this bundle, the
- * DevEngine would:
- *
- * 1. replace the versioned wrapper with static production bytes while JavaScript and HMR metadata are still being finalized;
- * 2. let the native tool observe that root-style change and reload the App against the previous patch identity, or before a
- *    rebuild-mode transaction has completed;
- * 3. let the host replace the wrapper again with the new marker, causing a second App reload.
- *
- * Deleting the in-memory bundle entry avoids both premature writes. Startup cleanup retains DevTools project configuration
- * but removes the prior physical App stylesheet; recovery builds do not clean. The host publishes the stylesheet once afterward.
- * Patch modes first reset delivery and publish matching `hmr/info.js`; rebuild mode has no patch state and writes a fresh marker
- * directly. Incremental HMR never enters this complete-output hook and changes only the imported global stylesheet; rewriting
- * the App root would reload the runtime while a JavaScript patch is awaiting acknowledgement. The serve-only plugin leaves
- * production output unchanged.
- */
-export function removeDevelopmentAppStyle(bundle: Record<string, unknown>, appStyleFileName: string): void {
-    delete bundle[appStyleFileName]
 }
 
 /** The Mini DevEngine writes Rolldown output directly, bypassing Vite's normal build-time publicDir copy. */
