@@ -1,14 +1,13 @@
 import path from 'node:path'
-import { parse } from 'es-module-lexer/minimal/js'
 import { normalizePath, type ResolvedConfig, type Rolldown } from 'vite'
 import { resolveAppComponentPath, resolvePageComponentPath } from '../../../utils/modules.ts'
-import { RolldownMagicString } from '../../../utils/vite-rolldown.ts'
 import type { MiniContract, MiniSubpackage } from '../mini-contract.ts'
 import { emitNativeComponents } from '../native/create-native-component-output.ts'
 import { getNativeComponentAssetBytes, getNativeComponentSources } from '../native/native-component-assets.ts'
 import { applyMiniOverride } from '../override/create-mini-override-plugin.ts'
 import { type PlacementNode, planPackages } from '../placer/placement.ts'
 import { miniSubpackagePlanningBudget } from '../placer/placer.ts'
+import { rewriteFactoryImportMeta } from '../render/native.ts'
 import type { MiniResolvedPage } from '../resolve/resolve-mini-page.ts'
 import type { FactoryPacket } from './factory-graph.ts'
 
@@ -27,37 +26,15 @@ export function renderPackets(packets: readonly FactoryPacket[]) {
 // Preserve the prelude (including catch-up), and move whole registrations for package placement.
 function readPacket(code: string) {
     const [header, ...regions] = code.split(/\n\/\/#region [^\n]*\n(?=__rolldown_payload__\.registerFactory\()/)
-    const factories = regions.map((region) => {
-        const source = region.slice(0, region.lastIndexOf('\n//#endregion')).trimEnd()
-        return source.includes('import.meta') ? renderMetadata(source) : source
-    })
+    const factories = regions.map((region) =>
+        rewriteFactoryImportMeta(region.slice(0, region.lastIndexOf('\n//#endregion')).trimEnd())
+    )
     return { header, factories }
 }
 
 function renderPacket(code: string) {
     const { header, factories } = readPacket(code)
     return [header, ...factories].join('\n')
-}
-
-/** Only lex factories containing the token. Quoted text, regexes and template raw text stay intact. */
-function renderMetadata(source: string) {
-    const [imports] = parse(source)
-    const references = imports.filter((specifier) => specifier.t === 3)
-    if (!references.length) {
-        return source
-    }
-    const editor = new RolldownMagicString(source)
-    // Choose an unshadowed local even if application code uses this spelling.
-    let name = '__vpt_meta__'
-    while (source.includes(name)) {
-        name += '_'
-    }
-    // The first line opens the factory; initModule passes its stable ID as the first parameter.
-    editor.appendLeft(source.indexOf('\n') + 1, `const ${name}={url:__rolldown_module_id__};\n`)
-    for (const { s, e } of references) {
-        editor.overwrite(s, e, name)
-    }
-    return editor.toString()
 }
 
 function splitPackets(packets: readonly FactoryPacket[]) {

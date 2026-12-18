@@ -697,9 +697,6 @@ importers:
       c8:
         specifier: ^12.0.0
         version: 12.0.0
-      es-module-lexer:
-        specifier: 3.0.5
-        version: 3.0.5
       oxc-walker:
         specifier: 1.1.1
         version: 1.1.1(@oxc-project/types@0.161.0)(rolldown@1.5.1)

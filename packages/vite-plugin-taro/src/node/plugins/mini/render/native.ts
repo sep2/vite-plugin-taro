@@ -31,6 +31,7 @@ import type {
     ModuleExportName,
     Node,
     Program,
+    Span,
     VariableDeclaration
 } from '@oxc-project/types'
 import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
@@ -79,7 +80,7 @@ type NativeModuleModel = Readonly<{
 /**
  * Materializes one final native/amphibious Rolldown chunk as executable Mini Program CommonJS.
  *
- * The transform performs five semantic operations:
+ * The transform performs six semantic operations:
  *
  * 1. Static ESM imports are hoisted into source-order `require` calls. Named imports remain property reads from the required
  *    namespace so they observe current values. Default and namespace imports receive Babel-compatible CommonJS interop.
@@ -91,6 +92,7 @@ type NativeModuleModel = Readonly<{
  *    into a namespace property does not introduce a false CommonJS receiver.
  * 5. Dynamic imports call the shared SystemJS loader. Relative string literals become logical chunk IDs, while computed IDs
  *    are preserved, matching capsule loading and leaving physical require/require.async selection to transport.
+ * 6. Each chunk gets a single import.meta object whose URL is its logical chunk ID.
  *
  * Static dependency loading is emitted before the untouched module body because ESM evaluates dependencies before body
  * statements regardless of where import declarations appear textually. Generated helper names are allocated against every
@@ -112,11 +114,7 @@ export function renderNative({
     pageLoader?: string
     sourcemap: boolean
 }): AstTransformResult {
-    const parsed = parseSync(chunk.fileName, code)
-    if (parsed.errors.length > 0) {
-        const diagnostics = parsed.errors.map((error) => error.message).join('; ')
-        throw new Error(`Failed to parse ${chunk.fileName} with Oxc: ${diagnostics}`)
-    }
+    const parsed = parseNativeModule(chunk.fileName, code)
 
     // Resolve scopes, helper names, and capsule identities before creating the local source editor.
     const model = analyzeNativeModule(parsed.program, chunk, chunks, getPhysicalChunkId, pageLoader)
@@ -124,6 +122,10 @@ export function renderNative({
 
     // Expression edits split untouched source ranges first. Declaration replacement runs afterwards because MagicString must
     // not split a range after that complete range has already been overwritten or removed.
+    const { importMetas } = parsed.module
+    if (importMetas.length) {
+        rewriteImportMeta(editor, importMetas, 0, JSON.stringify(chunk.fileName))
+    }
     rewriteDynamicImports(editor, model, chunk.fileName)
     const usesPostfixTemp = rewriteExpressionSemantics(editor, model, chunk.fileName)
     rewriteModuleDeclarations(editor, model)
@@ -143,6 +145,44 @@ export function renderNative({
     return {
         code: editor.toString(),
         map: sourcemap ? createSourceMap(editor, chunk.fileName) : null
+    }
+}
+
+/** Rolldown links factory dependencies itself. Only residual import.meta needs a native binding. */
+export function rewriteFactoryImportMeta(code: string): string {
+    if (!code.includes('import.meta')) {
+        return code
+    }
+    const { importMetas } = parseNativeModule('factory.js', code).module
+    if (!importMetas.length) {
+        return code
+    }
+    const editor = new RolldownMagicString(code)
+    // The first line opens the registration function. initModule supplies its ID on each execution.
+    rewriteImportMeta(editor, importMetas, code.indexOf('\n') + 1, '__rolldown_module_id__')
+    return editor.toString()
+}
+
+function parseNativeModule(filename: string, code: string) {
+    const parsed = parseSync(filename, code)
+    if (parsed.errors.length > 0) {
+        const diagnostics = parsed.errors.map((error) => error.message).join('; ')
+        throw new Error(`Failed to parse ${filename} with Oxc: ${diagnostics}`)
+    }
+    return parsed
+}
+
+/** Oxc supplies expression ranges, leaving strings, comments and template text intact. */
+function rewriteImportMeta(editor: RolldownMagicString, references: readonly Span[], offset: number, url: string) {
+    const source = editor.original
+    // Extend the binding until it is unshadowed in every nested scope.
+    let name = '__vpt_meta__'
+    while (source.includes(name)) {
+        name += '_'
+    }
+    editor.appendLeft(offset, `const ${name}={url:${url}};\n`)
+    for (const { start, end } of references) {
+        editor.overwrite(start, end, name)
     }
 }
 
