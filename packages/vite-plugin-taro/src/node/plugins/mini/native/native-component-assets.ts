@@ -10,7 +10,7 @@ type NativeComponentAsset = {
 
 export const nativeComponentMetaKey = 'vpt:native-components'
 
-type NativeComponentSource = NativeComponentDefinition & {
+export type NativeComponentSource = NativeComponentDefinition & {
     assets: readonly NativeComponentAsset[]
 }
 

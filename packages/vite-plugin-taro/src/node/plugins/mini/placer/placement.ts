@@ -102,44 +102,16 @@ export function createPlacement({
     }
 
     // Pin entry closures before packing lazy chunks into the remaining package capacity.
-    const locationByChunk =
-        automaticSubpackages !== 'off' || packagePages.size > 0
-            ? placeEntryClosures(chunkById, packagePages)
-            : new Map<string, PackageLocation>()
+    const locationByChunk = planPackages(
+        chunkById,
+        automaticSubpackages,
+        packagePages,
+        planningBudgetBytes,
+        (chunk) =>
+            estimateChunkBytes(chunk) + chunk.moduleIds.reduce((sum, id) => sum + getAdditionalModuleBytes(id), 0),
+        warn
+    )
 
-    const commonOnly = automaticSubpackages === 'common'
-    if (commonOnly && packagePages.size > 0) {
-        // The main transport cannot read ordinary TT page packages. Eager dependencies also needed by a
-        // lazy import must therefore be synchronous main modules, independent of which page starts first.
-        const targets = chunkById.values().flatMap((chunk) => chunk.dynamicImports)
-        for (const id of collectStaticClosure(chunkById, targets, new Set<string>())) {
-            if (locationByChunk.has(id)) {
-                locationByChunk.set(id, mainPackage)
-            }
-        }
-    }
-
-    if (automaticSubpackages !== 'off') {
-        for (const subpackage of packLazyChunks(
-            chunkById,
-            locationByChunk,
-            commonOnly,
-            planningBudgetBytes,
-            getAdditionalModuleBytes,
-            warn
-        )) {
-            const location = { kind: 'subpackage', root: subpackage.root } as const
-            for (const chunkId of subpackage.chunkIds) {
-                locationByChunk.set(chunkId, location)
-            }
-        }
-    } else {
-        for (const id of chunkById.keys()) {
-            if (!locationByChunk.has(id)) {
-                locationByChunk.set(id, mainPackage)
-            }
-        }
-    }
     function getLocation(chunkId: string): PackageLocation {
         const location = locationByChunk.get(chunkId)
         if (!location) {
@@ -203,9 +175,66 @@ export function createPlacement({
     }
 }
 
+/** Edges used by both final chunks and application factories. */
+export type PlacementNode = Readonly<{
+    isEntry: boolean
+    imports: readonly string[]
+    dynamicImports: readonly string[]
+}>
+
+/** Use the same closure and budget rules for production chunks and development factory registrations. */
+export function planPackages<Node extends PlacementNode>(
+    chunkById: ReadonlyMap<string, Node>,
+    automaticSubpackages: MiniContract['automaticSubpackages'],
+    packagePages: ReadonlyMap<string, readonly MiniResolvedPage[]>,
+    planningBudgetBytes: number,
+    estimateBytes: (node: Node) => number,
+    warn: ((message: string) => void) | undefined
+) {
+    const locationByChunk =
+        automaticSubpackages !== 'off' || packagePages.size > 0
+            ? placeEntryClosures(chunkById, packagePages)
+            : new Map<string, PackageLocation>()
+
+    const commonOnly = automaticSubpackages === 'common'
+    if (commonOnly && packagePages.size > 0) {
+        // The main transport cannot read ordinary TT page packages. Eager dependencies also needed by a
+        // lazy import must therefore be synchronous main modules, independent of which page starts first.
+        const targets = chunkById.values().flatMap((chunk) => chunk.dynamicImports)
+        for (const id of collectStaticClosure(chunkById, targets, new Set<string>())) {
+            if (locationByChunk.has(id)) {
+                locationByChunk.set(id, mainPackage)
+            }
+        }
+    }
+
+    if (automaticSubpackages !== 'off') {
+        for (const subpackage of packLazyChunks(
+            chunkById,
+            locationByChunk,
+            commonOnly,
+            planningBudgetBytes,
+            estimateBytes,
+            warn
+        )) {
+            const location = { kind: 'subpackage', root: subpackage.root } as const
+            for (const chunkId of subpackage.chunkIds) {
+                locationByChunk.set(chunkId, location)
+            }
+        }
+    } else {
+        for (const id of chunkById.keys()) {
+            if (!locationByChunk.has(id)) {
+                locationByChunk.set(id, mainPackage)
+            }
+        }
+    }
+    return locationByChunk
+}
+
 /** Entries in one package share one traversal. Once two packages reach a chunk, its entire closure is in main. */
 function placeEntryClosures(
-    chunks: ReadonlyMap<string, Rolldown.RenderedChunk>,
+    chunks: ReadonlyMap<string, PlacementNode>,
     packagePages: ReadonlyMap<string, readonly MiniResolvedPage[]>
 ): Map<string, PackageLocation> {
     const entryFiles = (page: MiniResolvedPage) => [page.shellName, `${page.capsuleName}.js`]
@@ -232,12 +261,12 @@ function placeEntryClosures(
 }
 
 /** Pack chunks outside the pinned entry closures according to dynamic-import demand. */
-function packLazyChunks(
-    chunkById: ReadonlyMap<string, Rolldown.RenderedChunk>,
+function packLazyChunks<Node extends PlacementNode>(
+    chunkById: ReadonlyMap<string, Node>,
     locationByChunk: ReadonlyMap<string, PackageLocation>,
     commonOnly: boolean,
     planningBudgetBytes: number,
-    getAdditionalModuleBytes: (moduleId: string) => number,
+    estimateBytes: (node: Node) => number,
     warn: ((message: string) => void) | undefined
 ): PackedSubpackage[] {
     const transitionsByChunk = collectTransitionsByChunk(chunkById, locationByChunk)
@@ -251,8 +280,7 @@ function packLazyChunks(
         }
         const item = {
             chunkId,
-            estimatedBytes:
-                estimateChunkBytes(chunk) + chunk.moduleIds.reduce((sum, id) => sum + getAdditionalModuleBytes(id), 0),
+            estimatedBytes: estimateBytes(chunk),
             transitions: transitionsByChunk.get(chunkId) ?? new Set<number>()
         }
         if (owner) {
@@ -287,7 +315,7 @@ function packLazyChunks(
 
 /** Creates every load-transition hyperedge and indexes its static closure by chunk. */
 function collectTransitionsByChunk(
-    chunks: ReadonlyMap<string, Rolldown.RenderedChunk>,
+    chunks: ReadonlyMap<string, PlacementNode>,
     assigned: ReadonlyMap<string, PackageLocation>
 ): Map<string, ReadonlySet<number>> {
     const transitionsByChunk = new Map<string, Set<number>>()
@@ -316,7 +344,7 @@ function collectTransitionsByChunk(
 
 /** Follows static imports from the roots without entering chunks in stopAt. */
 function collectStaticClosure(
-    chunks: ReadonlyMap<string, Rolldown.RenderedChunk>,
+    chunks: ReadonlyMap<string, PlacementNode>,
     roots: Iterable<string>,
     stopAt: Pick<ReadonlySet<string>, 'has'>
 ): Set<string> {

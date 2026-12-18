@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
-import { type DevEngine, dev } from 'rolldown/experimental'
+import { type BindingHmrUpdate, type DevEngine, dev } from 'rolldown/experimental'
 import { createServer, normalizePath } from 'vite'
 import { createMiniStyleEntries } from '../../../tests/create-mini-style-entries.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createMiniViteClientPlugin } from '../dev/create-mini-vite-client-plugin.ts'
+import { createFactoryGraphPlugin } from '../dev/factory-graph.ts'
 import { writeDevelopmentFile } from '../dev/hmr-files.ts'
-import type { BundledDev } from '../dev/mini-dev-options.ts'
+import { requireBundledDev } from '../dev/mini-dev-options.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import { createMiniStyleFixturePlugin as createMiniStylePlugin } from './test/create-mini-style-fixture-plugin.ts'
 
@@ -50,7 +51,22 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
     let publicationWork = Promise.resolve()
     // DevEngine callbacks run only after assignment and advance the same published frontier as the production host.
     let engine: DevEngine
-    const styles = createMiniStylePlugin(contract, createMiniStyleEntries(appId, [pageId], '.wxss'))
+    const entries = createMiniStyleEntries(appId, [pageId], '.wxss')
+    const styles = createMiniStylePlugin(contract, entries)
+    // Count only graph reads made by the style service, independent of Rolldown's own module lookups.
+    let styleGraphReads = 0
+    styles.renderStart = function () {
+        return styles.bindEntries(
+            {
+                resolve: (id) => this.resolve(id),
+                getModuleInfo: (id) => {
+                    styleGraphReads++
+                    return this.getModuleInfo(id)
+                }
+            },
+            entries
+        )
+    }
     // This one-shot mutable fault proves a failed atomic writer does not advance the plugin's published stylesheet frontier.
     let writeFailure: Error | undefined
     const writeStyle = async (fileName: string, wxss: string): Promise<void> => {
@@ -62,13 +78,13 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         await writeDevelopmentFile(outDir, fileName, wxss)
         publishedStyles.push(wxss)
     }
-    const publish = (result: unknown, results: unknown[], deliveredFileNames: readonly string[]): void => {
+    const factories = createFactoryGraphPlugin()
+    const publish = (result: unknown, results: unknown[], update?: BindingHmrUpdate): void => {
         publicationWork = publicationWork.then(async () => {
             try {
-                await styles.finalizeUpdate([], writeStyle)
-                for (const fileName of deliveredFileNames) {
-                    await engine.notifyPayloadDelivered(fileName)
-                }
+                const packets =
+                    update?.type === 'Changed' ? await factories.graph.render(engine, update.gen, update.staleIds) : []
+                await styles.finalizeUpdate(packets, writeStyle)
                 results.push(result)
             } catch (error) {
                 results.push(error)
@@ -122,7 +138,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
     if (!output || Array.isArray(output)) {
         throw new Error('Expected one bundled development output')
     }
-    engine = await dev(rolldownOptions, output, {
+    engine = await dev({ ...rolldownOptions, plugins: [rolldownOptions.plugins, factories.plugin] }, output, {
         rebuildStrategy: 'never',
         watch: {
             skipWrite: true,
@@ -133,17 +149,14 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
                 hmrResults.push(result)
                 return
             }
-            const deliveredFileNames = result.updates.flatMap(({ update }) =>
-                update.type === 'Patch' ? [update.filename] : []
-            )
-            publish(result, hmrResults, deliveredFileNames)
+            publish(result, hmrResults, result.update)
         },
         onOutput(result) {
             if (result instanceof Error) {
                 outputResults.push(result)
                 return
             }
-            publish(result, outputResults, [])
+            publish(result, outputResults)
         }
     })
 
@@ -155,7 +168,6 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         assertGlobalStylesheet(await readFile(globalWxssPath, 'utf8'), '.app{color:#123456}')
         const pageWxssPath = path.join(outDir, 'pages/page-0/index.wxss')
         assert.equal(await readFile(pageWxssPath, 'utf8'), '.page{padding:1rpx}')
-        await engine.registerClient('style-plugin-test')
 
         const colorResultCount = hmrResults.length
         const colorStyleCount = publishedStyles.length
@@ -195,6 +207,18 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         assert.match(updatedRpx, /\.extra\{color:gold;padding:24\.25rpx\}/)
         assert.doesNotMatch(updatedRpx, /12\.5rpx/)
 
+        const reorderResultCount = hmrResults.length
+        const reorderStyleCount = publishedStyles.length
+        await saveWatchedSource(appId, "import './extra.css'\nimport './app.css'\nexport const value = 'reordered'\n")
+        await waitForPublishedStyle(
+            publishedStyles,
+            reorderStyleCount,
+            (css) => /\.extra\{.*\.app\{/.test(css),
+            hmrResults
+        )
+        await waitForEventCount(hmrResults, reorderResultCount + 1)
+        assert.match(await readFile(globalWxssPath, 'utf8'), /\.extra\{.*\.app\{/)
+
         const removalResultCount = hmrResults.length
         const removalStyleCount = publishedStyles.length
         await saveWatchedSource(appId, initialSource)
@@ -203,9 +227,12 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         assert.doesNotMatch(await readFile(globalWxssPath, 'utf8'), /\.extra\{/)
 
         const unchangedInode = (await stat(globalWxssPath)).ino
+        assert.ok(styleGraphReads > 0)
+        const readsBeforeEdit = styleGraphReads
         const priorResultCount = hmrResults.length
         await saveWatchedSource(appId, "import './app.css'\nexport const value = 'unrelated'\n")
         await waitForEventCount(hmrResults, priorResultCount + 1)
+        assert.equal(styleGraphReads, readsBeforeEdit, 'JS-only edits must skip the style graph')
         assert.equal((await stat(globalWxssPath)).ino, unchangedInode)
 
         const formattingResultCount = hmrResults.length
@@ -311,7 +338,8 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
     if (!output || Array.isArray(output)) {
         throw new Error('Expected one bundled development output')
     }
-    engine = await dev(rolldownOptions, output, {
+    const factories = createFactoryGraphPlugin()
+    engine = await dev({ ...rolldownOptions, plugins: [rolldownOptions.plugins, factories.plugin] }, output, {
         rebuildStrategy: 'never',
         watch: {
             // This suite inspects patch factories in memory; only writeStyle needs to materialize the native stylesheet.
@@ -325,11 +353,12 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
             }
             hmrWork = hmrWork.then(async () => {
                 try {
-                    const patches = result.updates.flatMap(({ update }) => (update.type === 'Patch' ? [update] : []))
+                    const { update } = result
+                    const patches =
+                        update.type === 'Changed'
+                            ? await factories.graph.render(engine, update.gen, update.staleIds)
+                            : []
                     const finalized = await styles.finalizeUpdate(patches, writeStyle)
-                    for (const patch of patches) {
-                        await engine.notifyPayloadDelivered(patch.filename)
-                    }
                     hmrResults.push({ codes: finalized.map((patch) => patch.code) })
                 } catch (error) {
                     hmrResults.push(error)
@@ -357,7 +386,6 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
         assert.match(initialWxss, /\.mt-2\b/)
         assert.match(initialWxss, /--color-brand:\s*red/)
         assert.match(initialWxss, /display: inline;/)
-        await engine.registerClient('tailwind-style-hmr-test')
 
         const additionStart = hmrResults.length
         await saveWatchedSource(appId, renderTailwindApplication('mt-2 py-5.5'))
@@ -432,26 +460,6 @@ function requireFinalizedHmr(value: unknown): Readonly<{ codes: readonly string[
         throw new Error('Expected finalized HMR code')
     }
     return { codes: value.codes.filter((code): code is string => typeof code === 'string') }
-}
-
-function requireBundledDev(value: unknown): BundledDev {
-    if (!isBundledDev(value)) {
-        throw new Error('Expected Vite bundled development')
-    }
-    return value
-}
-
-function isBundledDev(value: unknown): value is BundledDev {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        'getRolldownOptions' in value &&
-        typeof value.getRolldownOptions === 'function' &&
-        'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
-    )
 }
 
 async function waitForFinalizedHmr(

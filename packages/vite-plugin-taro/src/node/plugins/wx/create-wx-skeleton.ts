@@ -63,10 +63,10 @@ import { createWxTemplate } from './create-wx-template.ts'
  * current complete App snapshot with its initial Page batch; retained and hidden Pages need no navigation synchronization.
  */
 export function createWxSkeleton(
-    { bundle, pages, subpackages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
+    { componentExports, pages, subpackages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
     contract: MiniContract
 ): Rolldown.EmittedAsset[] {
-    const { options, output, taro } = contract
+    const { options, output } = contract
     const template = createWxTemplate()
 
     const nativeComponentConfig = createNativeComponentConfig(nativeComponents)
@@ -88,9 +88,7 @@ export function createWxSkeleton(
         createTextAsset(
             'base.wxml',
             buildWxBaseTemplate(
-                template.buildTemplate(
-                    collectTemplateComponentConfig(bundle, taro.componentsReactPath, nativeComponents)
-                )
+                template.buildTemplate(collectTemplateComponentConfig(componentExports, nativeComponents))
             )
         ),
 

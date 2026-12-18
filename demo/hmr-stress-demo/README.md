@@ -14,6 +14,8 @@ Each page renders:
 
 The singleton App projects the Page outlet through a 16-level host chain beside a second 16-level decorative branch, and it consumes the same edited marker as all three Pages. Every marker generation also reverses the two keyed App branches, forcing structural App HMR while retaining the Page subtree. The mirror and shared routes mount separate Page copies while the primary Page remains in the back stack. B and C stay unopened until their respective inactive-page checks. Together they stress App-view slot routing, App and Page React Refresh, cumulative patch delivery, native Page instance retention on WX, in-place interpreter updates on ZFB, large native view-model consistency, hidden-page recovery, runtime-requested rebuilds, and invalid-source recovery. These flows do not exercise TT.
 
+The [factory HMR regression](./factory-hmr.md) checks the first dynamic import and the first navigation to a Page with an edited static dependency. Both consumers stay cold through two acknowledged edits each.
+
 ## Automated WeChat DevTools suite
 
 The automated suite remains WeChat-specific because it uses the `wechatide` runtime. It creates a clean fixed fixture at `<repo>/demo/hmr-stress-demo/tmp/vite-plugin-taro-hmr-stress-v1`, starts Vite, opens or reuses the same WeChat DevTools project, performs assertions, stops Vite, and closes only its own project window. Other DevTools projects remain open. Authorize the fixed CLI client once; subsequent runs reuse both that trust and the fixed project path without another authorization prompt:
@@ -38,6 +40,8 @@ Individual cases can be run independently:
 ```bash
 pnpm stress:hmr-stress-demo:burst         # 30 edits at 8 ms
 pnpm test:hmr-stress-demo:inactive-page   # Page B-only edit, then shared edit before first opening C
+pnpm --filter hmr-stress-demo test-devtools:cold-imports    # first import and first navigation after ACK
+pnpm --filter hmr-stress-demo test-interpreter:cold-imports # same regression via WebSocket
 pnpm test:hmr-stress-demo:rebuild         # mixed ACK/rebuild report storms
 pnpm test:hmr-stress-demo:recovery        # syntax failures and passive HMR recovery
 pnpm test:hmr-stress-demo:restart         # real Vite process restart, then rendered HMR updates

@@ -31,7 +31,11 @@ export function renderDevelopmentAppStyle(globalStyleFileName: string, buildId: 
  * sibling temporary file plus same-filesystem rename makes the destination replacement atomic while remaining reusable for
  * metadata and styles; the `.txt` suffix keeps DevTools from compiling the temporary source as another Mini Program module.
  */
-export async function writeDevelopmentFile(outDir: string, fileName: string, source: string): Promise<void> {
+export async function writeDevelopmentFile(
+    outDir: string,
+    fileName: string,
+    source: string | Uint8Array
+): Promise<void> {
     const filePath = path.join(outDir, fileName)
     const directory = path.dirname(filePath)
 

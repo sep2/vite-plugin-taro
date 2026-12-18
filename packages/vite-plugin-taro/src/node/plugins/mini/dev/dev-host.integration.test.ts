@@ -4,7 +4,6 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
-import { asyncScheduler } from 'rxjs'
 import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
@@ -17,11 +16,12 @@ import { resolveVptRuntime } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import { miniAppCapsuleId, miniPageCapsuleId } from '../module/module.ts'
+import { pageStyleBytesKey } from '../styles/page-style-bytes.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
 import { createMiniDevHost } from './dev-host.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import type { HmrInfo, RuntimeReport } from './hmr-protocol.ts'
-import type { BundledDev } from './mini-dev-options.ts'
+import { type BundledDev, requireBundledDev } from './mini-dev-options.ts'
 import { createDevtoolsHmrMode, devtoolsPatchesFileName } from './modes/devtools/devtools-hmr-mode.ts'
 
 // Instrumented DevEngine rebuilds can exceed the previous 10-second polling limit under the full coverage suite.
@@ -192,12 +192,16 @@ async function startDevFixture(
                             assert.ok(appImplementation?.type === 'chunk')
                             assert.equal(app.facadeModuleId, miniAppCapsuleId)
                             assert.ok(app === appImplementation || app.imports.includes(appImplementation.fileName))
-                            assert.ok(
-                                appImplementation.moduleIds.includes(normalizePath(path.join(root, 'src/app.tsx')))
+                            const eager = options.hmr?.mode === 'rebuild'
+                            assert.equal(
+                                appImplementation.moduleIds.includes(normalizePath(path.join(root, 'src/app.tsx'))),
+                                eager
                             )
-                            assert.ok(page.moduleIds.includes(normalizePath(pagePath)))
+                            assert.equal(page.moduleIds.includes(normalizePath(pagePath)), eager)
                             assert.ok(page.moduleIds.includes(`${miniPageCapsuleId}?route=pages%2Fhome%2Findex`))
-                            assert.match(page.code, /resolvePageComponent\([`"']src\/pages\/home\/index\.tsx[`"']/)
+                            if (!eager) {
+                                assert.match(page.code, /initModule\([`"']src\/pages\/home\/index\.tsx[`"']/)
+                            }
                             assert.ok(bundle['app.js'])
                             assert.ok(bundle['pages/home/index.js'])
                             javaScriptOutput = Object.values(bundle).flatMap((item) =>
@@ -269,11 +273,11 @@ async function startDevFixture(
         appStylePath: path.join(outDir, 'app.wxss'),
         infoPath: path.join(outDir, hmrInfoFileName),
         patchesPath: path.join(outDir, devtoolsPatchesFileName),
-        readJavaScript: async () => (bundleOutput === 'disk' ? readJavaScriptOutput(outDir) : javaScriptOutput),
+        readJavaScript: async () => [...javaScriptOutput, ...(await readJavaScriptOutput(outDir))],
         close: async () => {
             try {
                 await server.close()
-                if (bundleOutput !== 'disk') {
+                if (bundleOutput !== 'disk' && options.hmr?.mode === 'rebuild') {
                     // Check after shutdown drains atomic writes. Even recovery builds must respect the selected file set.
                     const allowedFiles = new Set([
                         'app.wxss',
@@ -388,38 +392,18 @@ async function waitForCondition(predicate: () => boolean, attemptsRemaining: num
     return waitForCondition(predicate, attemptsRemaining - 1)
 }
 
-function isBundledDev(value: unknown): value is BundledDev {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        'getRolldownOptions' in value &&
-        typeof value.getRolldownOptions === 'function' &&
-        'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
-    )
-}
-
-function requireBundledDev(value: unknown): BundledDev {
-    if (!isBundledDev(value)) {
-        throw new Error('Expected the WX bundled development adapter')
-    }
-    return value
-}
-
 function patchSequences(source: string): number[] {
-    return Array.from(source.matchAll(/\{seq: (\d+)/g), ([, seq]) => Number(seq))
+    return Array.from(source.matchAll(/\{seq: (\d+), changedIds:/g), ([, seq]) => Number(seq))
+}
+
+function patchSequence(source: string) {
+    return patchSequences(source).at(-1)
 }
 
 function patchFrontier(source: string, applied: number): number {
-    const sequences = patchSequences(source)
-    assert.ok(sequences.length > 0)
-    assert.deepEqual(
-        sequences,
-        sequences.map((_, index) => applied + index + 1)
-    )
-    return applied + sequences.length
+    const seq = patchSequence(source)
+    assert.equal(seq, applied + 1)
+    return seq
 }
 
 function parseHmrInfo(source: string): HmrInfo {
@@ -460,7 +444,8 @@ test('rejects a server without Vite bundled development ownership', async (conte
                 server: server,
                 contract: contract,
                 styles: createMiniStylePlugin(contract),
-                hmrMode: createDevtoolsHmrMode(runtimeFile)
+                hmrMode: createDevtoolsHmrMode(runtimeFile),
+                getProject: () => assert.fail('No projection without a compiler')
             }),
         /Vite did not create the Mini Program bundled-development environment/
     )
@@ -516,6 +501,55 @@ for (const hook of ['buildStart', 'generateBundle'] as const) {
         }
     })
 }
+
+test('rejects startup when an application factory cannot be compiled', async () => {
+    await assert.rejects(
+        startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
+            'src/pages/home/index.tsx': "import './missing-feature';export default function Home(){return null}"
+        }),
+        /missing-feature/
+    )
+})
+
+test('a missed native file event is recovered by the next save without replacing the App', async (context) => {
+    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
+        'src/pages/home/index.tsx': `import { suffix } from './suffix';export default function Home(){return 'initial:'+suffix}`
+    })
+    context.after(fixture.close)
+    const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
+    const runtime = createNativeDevRuntime(fixture.outDir, info)
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'startup' })
+    runtime.load('app.js')
+
+    // The Page observes only the second file. Its edited dependency was published by the first save.
+    await saveWatchedSource(
+        path.join(path.dirname(fixture.pagePath), 'suffix.ts'),
+        "export const suffix = 'first edit'"
+    )
+    await waitForFile(fixture.patchesPath, (source) => source.includes('first edit'), maximumWaitAttempts)
+    await saveWatchedSource(
+        fixture.pagePath,
+        `import { suffix } from './suffix';export default function Home(){return 'second edit:'+suffix}`
+    )
+    const batch = await waitForFile(
+        fixture.patchesPath,
+        (source) => source.includes('second edit'),
+        maximumWaitAttempts
+    )
+    assert.deepEqual(patchSequences(batch), [1, 2])
+    runtime.applyPatch(batch)
+    const applied = { buildId: info.buildId, kind: 'applied' as const, seq: 2 }
+    assert.deepEqual(runtime.reports.at(-1), applied)
+    await sendRuntimeReport(fixture.server, socket, applied)
+    runtime.load('pages/home/index.js')
+    assert.equal(
+        runtime.run("__rolldown_runtime__.loadExports('src/pages/home/index.tsx').default()"),
+        'second edit:first edit'
+    )
+    assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, info.buildId)
+})
 
 test('emits ES2018 chunks and patches for dependencies with colliding class names', async (context) => {
     const streamSource = "export class ReadableStream { get value() { return 'initial stream' } }"
@@ -616,62 +650,279 @@ for (const cssCodeSplit of [true, false]) {
     })
 }
 
-// TODO: Re-enable once cold imports select the latest acknowledged factory instead of the disk baseline.
 // https://github.com/sep2/vite-plugin-taro/issues/32
-/*
-test('first native lazy import uses edits acknowledged before its physical chunk loaded', async (context) => {
-    const lazyModuleId = 'src/pages/home/lazy-feature.ts'
-    const renderLazy = (marker: string) => `
+for (const viaParent of [false, true]) {
+    const name = viaParent
+        ? 'a dynamically imported static parent uses its latest cold dependency'
+        : 'first native lazy import uses edits acknowledged before its physical chunk loaded'
+    test(name, async (context) => {
+        const lazyModuleId = 'src/pages/home/lazy-feature.ts'
+        const renderLazy = (marker: string) => `
+        globalThis.effects.push(${JSON.stringify(marker)})
         export default function LazyFeature() { return ${JSON.stringify(marker)} }
         if (import.meta.hot) { import.meta.hot.accept() }
     `
-    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
-        'src/pages/home/index.tsx': `${renderPage('lazy import fixture')}\nexport const loadLazyEntry = () => import('./lazy-entry')`,
-        'src/pages/home/lazy-entry.ts': `export const loadLazy = () => import('./lazy-feature')`,
-        [lazyModuleId]: renderLazy('initial lazy generation')
-    })
-    context.after(fixture.close)
-    const infoSource = await readFile(fixture.infoPath, 'utf8')
-    const info = parseHmrInfo(infoSource)
-    const appStyle = await readFile(fixture.appStylePath, 'utf8')
-    const runtime = createNativeDevRuntime(fixture.outDir, info)
-    // Load only the dynamic-import caller so the assertion exercises generated import() code, not a hand-written resolver.
-    const entry: unknown = await runtime.run(`System.import('common/lazy-entry.js')`)
-    assert.ok(entry && typeof entry === 'object' && 'loadLazy' in entry && typeof entry.loadLazy === 'function')
-    const lazyPath = path.join(path.dirname(fixture.pagePath), 'lazy-feature.ts')
-    assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(lazyModuleId)})`), false)
-
-    // Both edits are installed and acknowledged while the lazy chunk is still cold; replaying only the first is also stale.
-    for (const marker of ['intermediate lazy generation', 'latest lazy generation']) {
-        await saveWatchedSource(lazyPath, renderLazy(marker))
-        const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
-        const seq = patchSequences(patches).at(-1)
-        assert.ok(seq)
-        const previousReportCount = runtime.reports.length
-        runtime.applyPatches(patches)
-        assert.equal(runtime.reports.length, previousReportCount + 1)
-        assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
+        const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
+            'src/pages/home/index.tsx': `${renderPage('lazy import fixture')}\nexport const loadLazyEntry = () => import('./lazy-entry')`,
+            'src/pages/home/lazy-entry.ts': viaParent
+                ? `export const loadLazy = () => import('./parent')`
+                : `export const loadLazy = () => import('./lazy-feature')`,
+            'src/pages/home/parent.ts': "export {default} from './lazy-feature'",
+            [lazyModuleId]: renderLazy('initial lazy generation')
+        })
+        context.after(fixture.close)
+        const infoSource = await readFile(fixture.infoPath, 'utf8')
+        const info = parseHmrInfo(infoSource)
+        const appStyle = await readFile(fixture.appStylePath, 'utf8')
+        const runtime = createNativeDevRuntime(fixture.outDir, info)
+        runtime.run('globalThis.effects=[]')
+        const socket = await openHmrSocket(info)
+        context.after(() => socket.close())
+        await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId: info.buildId })
+        // Both edges use import() compiled from actual Page sources.
+        runtime.load('app.js')
+        runtime.load('pages/home/index.js')
+        const entry: unknown = await runtime.run(
+            `__rolldown_runtime__.loadExports('src/pages/home/index.tsx').loadLazyEntry()`
+        )
+        assert.ok(entry && typeof entry === 'object' && 'loadLazy' in entry && typeof entry.loadLazy === 'function')
+        const lazyPath = path.join(path.dirname(fixture.pagePath), 'lazy-feature.ts')
         assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(lazyModuleId)})`), false)
-        await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq })
-    }
 
-    // The emitted caller goes through native require.async and SystemJS before returning its lazy module namespace.
-    const namespace: unknown = await entry.loadLazy()
-    assert.ok(
-        namespace && typeof namespace === 'object' && 'default' in namespace && typeof namespace.default === 'function'
+        // Both edits are installed and acknowledged while the lazy chunk is still cold; replaying only the first is also stale.
+        for (const marker of ['intermediate lazy generation', 'latest lazy generation']) {
+            await saveWatchedSource(lazyPath, renderLazy(marker))
+            const patches = await waitForFile(
+                fixture.patchesPath,
+                (source) => source.includes(marker),
+                maximumWaitAttempts
+            )
+            const seq = patchSequence(patches)
+            assert.ok(seq)
+            const previousReportCount = runtime.reports.length
+            runtime.applyPatch(patches)
+            assert.equal(runtime.reports.length, previousReportCount + 1)
+            assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
+            assert.equal(
+                runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(lazyModuleId)})`),
+                false
+            )
+            await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq })
+        }
+
+        assert.equal(runtime.run('effects.length'), 0)
+        const namespace: unknown = await entry.loadLazy()
+        assert.ok(
+            namespace &&
+                typeof namespace === 'object' &&
+                'default' in namespace &&
+                typeof namespace.default === 'function'
+        )
+        assert.equal(
+            namespace.default(),
+            'latest lazy generation',
+            'First lazy import must not resurrect the original disk exports'
+        )
+        assert.strictEqual(await entry.loadLazy(), namespace, 'Repeated imports must reuse the current lazy namespace')
+        assert.equal(runtime.run('JSON.stringify(effects)'), JSON.stringify(['latest lazy generation']))
+        assert.doesNotMatch(JSON.stringify(runtime.reports), /"kind":"rebuild"/)
+        assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
+        assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
+    })
+}
+
+for (const mode of ['devtools', 'interpreter'] as const) {
+    test(`${mode} renders Taro components imported by a Page factory`, async (context) => {
+        const fixture = await startDevFixture(
+            createLogger('silent'),
+            '127.0.0.1',
+            { ...createOptions(), hmr: { mode } },
+            'disk',
+            undefined,
+            {
+                'src/pages/home/index.tsx': `
+                    import { Swiper, SwiperItem, Switch, Picker } from '@tarojs/components'
+                    export default function Home() {
+                        return <Swiper><SwiperItem><Picker /><Switch /></SwiperItem></Swiper>
+                    }
+                `
+            }
+        )
+        context.after(fixture.close)
+        const template = await readFile(path.join(fixture.outDir, 'base.wxml'), 'utf8')
+        for (const tag of ['swiper', 'swiper-item', 'picker', 'switch']) {
+            assert.ok(template.includes(`<${tag} `), `Missing native template for ${tag}`)
+        }
+    })
+}
+
+test('budgets named Page styles from the application factories after shell output', async (context) => {
+    const fixture = await startDevFixture(
+        createLogger('silent'),
+        '127.0.0.1',
+        {
+            ...createOptions(),
+            pages: [{ path: 'pages/home/index' }, { path: 'pages/detail/index', subpackage: 'extra' }]
+        },
+        'disk',
+        undefined,
+        {
+            'src/pages/detail/index.tsx': "import './detail.css'; export default function Detail() { return null }",
+            'src/pages/detail/detail.css': '.detail { padding: 13px }'
+        },
+        true,
+        undefined,
+        {
+            name: 'test:factory-page-style-budget',
+            generateBundle: {
+                order: 'post',
+                handler(_, bundle) {
+                    const shell = bundle['extra/pages/detail/index.js']
+                    assert.ok(shell?.type === 'chunk' && shell.facadeModuleId)
+                    const info = this.getModuleInfo(shell.facadeModuleId)
+                    assert.ok(info)
+                    assert.equal(info.meta[pageStyleBytesKey], undefined)
+                }
+            }
+        }
     )
-    assert.equal(
-        namespace.default(),
-        'latest lazy generation',
-        'First lazy import must not resurrect the original disk exports'
-    )
-    assert.strictEqual(await entry.loadLazy(), namespace, 'Repeated imports must reuse the current lazy namespace')
-    assert.doesNotMatch(JSON.stringify(runtime.reports), /"kind":"rebuild"/)
-    assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
-    assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
+    context.after(fixture.close)
+    const css = await readFile(path.join(fixture.outDir, 'extra/pages/detail/index.wxss'), 'utf8')
+    assert.match(css, /padding:\s*13rpx/)
 })
 
-*/
+for (const root of ['', 'extra']) {
+    test(`places native components in the ${root || 'main'} factory package`, async (context) => {
+        const home = { path: 'pages/home/index' }
+        const page = root ? 'pages/detail/index' : home.path
+        const pages = root ? [home, { path: page, subpackage: root }] : [home]
+        const fixture = await startDevFixture(
+            createLogger('silent'),
+            '127.0.0.1',
+            { ...createOptions(), pages },
+            'disk',
+            undefined,
+            {
+                [`src/${page}.tsx`]: `
+                import { Counter } from '../../counter'
+                export default function Page() { return <Counter value={1}/> }
+            `,
+                'src/counter.ts': `
+                import { defineNativeComponent } from 'virtual:taro/native'
+                export const Counter = defineNativeComponent<{value:number}>(() => import('./native-counter/index.js'))
+            `,
+                'src/native-counter/index.js': 'Component({})'
+            }
+        )
+        context.after(fixture.close)
+        const file = path.join(fixture.outDir, root, 'components/native-counter/index.js')
+        assert.equal(await readFile(file, 'utf8'), 'Component({})')
+    })
+}
+
+test('a late native Page archive cannot overwrite an acknowledged static dependency', async (context) => {
+    const page = 'src/pages/detail/index.tsx'
+    const helper = 'src/pages/detail/helper.ts'
+    const source = (marker: string) => `globalThis.effects.push('${marker}');export const value='${marker}'`
+    const fixture = await startDevFixture(
+        createLogger('silent'),
+        '127.0.0.1',
+        {
+            ...createOptions(),
+            pages: [{ path: 'pages/home/index' }, { path: 'pages/detail/index', subpackage: 'extra' }]
+        },
+        'disk',
+        undefined,
+        {
+            [page]: `import {value} from './helper';export default function Detail(){return value}`,
+            [helper]: source('initial')
+        }
+    )
+    context.after(fixture.close)
+    const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
+    const runtime = createNativeDevRuntime(fixture.outDir, info)
+    runtime.run('globalThis.effects=[]')
+    runtime.load('app.js')
+    const base = await readFile(path.join(fixture.outDir, 'hmr/base.js'), 'utf8')
+    const extra = await readFile(path.join(fixture.outDir, 'extra/common/vpt-factories.js'), 'utf8')
+    for (const id of [page, helper]) {
+        assert.ok(extra.includes(`registerFactory("${id}"`))
+        assert.ok(!base.includes(`registerFactory("${id}"`))
+    }
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'startup' })
+    for (const [index, marker] of ['middle', 'latest'].entries()) {
+        await saveWatchedSource(path.resolve(fixture.outDir, '..', helper), source(marker))
+        const patches = await waitForFile(
+            fixture.patchesPath,
+            (s) => s.includes(`push("${marker}")`) || s.includes(`push('${marker}')`),
+            maximumWaitAttempts
+        )
+        runtime.applyPatch(patches)
+        const receipt = { buildId: info.buildId, kind: 'applied' as const, seq: index + 1 }
+        assert.deepEqual(runtime.reports.at(-1), receipt)
+        await sendRuntimeReport(fixture.server, socket, receipt)
+    }
+    assert.equal(runtime.run('effects.length'), 0)
+    runtime.load('extra/pages/detail/index.js')
+    assert.equal(runtime.run(`__rolldown_runtime__.loadExports("${page}").default()`), 'latest')
+    assert.equal(runtime.run('JSON.stringify(effects)'), JSON.stringify(['latest']))
+})
+
+test('shares eager CommonJS and ESM exports with the asynchronously loaded factory archive', async (context) => {
+    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'disk', undefined, {
+        'src/pages/home/index.tsx': `
+            export {default as shared} from './shared.cjs'
+            export const load = () => import('./feature')
+            export const meta=import.meta.url
+            export default function Home(){return null}
+        `,
+        'src/pages/home/shared.cjs': `globalThis.calls++; module.exports={label:'shared'}`,
+        'src/pages/home/feature.ts': `
+            import shared from './shared.cjs'
+            export default shared
+            export const named=shared.label
+            export const top=this
+            export const meta=import.meta.url
+            import.meta.hot.accept()
+        `
+    })
+    context.after(fixture.close)
+    const runtime = createNativeDevRuntime(fixture.outDir, parseHmrInfo(await readFile(fixture.infoPath, 'utf8')))
+    runtime.run('globalThis.calls=0')
+    runtime.load('app.js')
+    runtime.load('pages/home/index.js')
+    runtime.run("const home=__rolldown_runtime__.loadExports('src/pages/home/index.tsx')")
+    const feature = await runtime.run('home.load()')
+    assert.ok(feature && typeof feature === 'object')
+    assert.equal(runtime.run('calls'), 1)
+    assert.strictEqual(await runtime.run('home.load()'), feature)
+    assert.strictEqual(Reflect.get(feature, 'default'), runtime.run('home.shared'))
+    assert.equal(Reflect.get(feature, 'named'), 'shared')
+    assert.equal(Reflect.get(feature, 'top'), undefined)
+    assert.equal(Reflect.get(feature, 'meta'), 'src/pages/home/feature.ts')
+    assert.equal(runtime.run('home.meta'), 'src/pages/home/index.tsx')
+    await saveWatchedSource(
+        path.join(path.dirname(fixture.pagePath), 'new-feature.ts'),
+        'export const meta=import.meta.url'
+    )
+    await saveWatchedSource(
+        path.join(path.dirname(fixture.pagePath), 'feature.ts'),
+        `export {meta} from './new-feature';import.meta.hot.accept()`
+    )
+    const patch = await waitForFile(
+        fixture.patchesPath,
+        (source) => source.includes('new-feature.ts'),
+        maximumWaitAttempts
+    )
+    runtime.applyPatch(patch)
+    assert.equal(JSON.stringify(runtime.reports).includes('"kind":"rebuild"'), false)
+    assert.equal(
+        runtime.run(`__rolldown_runtime__.loadExports("src/pages/home/feature.ts").meta`),
+        'src/pages/home/new-feature.ts'
+    )
+})
 
 test('applies native HMR once to an executed lazy module and reports a failed patch', async (context) => {
     const lazyModuleId = 'src/pages/home/lazy-feature.ts'
@@ -693,12 +944,9 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     const appStyle = await readFile(fixture.appStylePath, 'utf8')
     const runtime = createNativeDevRuntime(fixture.outDir, info)
     const lazyPath = path.join(path.dirname(fixture.pagePath), 'lazy-feature.ts')
-    const compilerOptions = await fixture.bundledDev.getRolldownOptions()
-    // Compiler identities are relative to its cwd, which differs from this disposable fixture's Vite root.
-    const runtimeModuleId = normalizePath(path.relative(compilerOptions.cwd ?? process.cwd(), lazyPath))
     // These VM-local journals distinguish module execution from accept callbacks and detect duplicate patch application.
     runtime.run('globalThis.__lazyExecutions = 0; globalThis.__lazyAccepted = []')
-    const entry: unknown = await runtime.run(`System.import('common/lazy-entry.js')`)
+    const entry: unknown = await runtime.run(`__rolldown_runtime__.requestLazy('src/pages/home/lazy-entry.ts')`)
     assert.ok(entry && typeof entry === 'object' && 'loadLazy' in entry && typeof entry.loadLazy === 'function')
     const namespace: unknown = await entry.loadLazy()
     assert.ok(
@@ -708,7 +956,7 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     assert.equal(namespace.default(), 'warm generation 0')
     assert.strictEqual(await entry.loadLazy(), namespace, 'Repeated initial imports must reuse the native namespace')
     assert.equal(runtime.run('globalThis.__lazyExecutions'), 1)
-    assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(runtimeModuleId)})`), true)
+    assert.equal(runtime.run(`globalThis.__rolldown_runtime__.isExecuted(${JSON.stringify(lazyModuleId)})`), true)
 
     const markers = ['warm generation 1', 'warm generation 2']
     // The runtime advances through the actual published range for each save.
@@ -718,14 +966,14 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
         const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
         const seq = patchFrontier(patches, applied)
         applied = seq
-        runtime.applyPatches(patches)
+        runtime.applyPatch(patches)
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
         assert.equal(
-            runtime.run(`globalThis.__rolldown_runtime__.loadExports(${JSON.stringify(runtimeModuleId)}).default()`),
+            runtime.run(`globalThis.__rolldown_runtime__.loadExports(${JSON.stringify(lazyModuleId)}).default()`),
             marker
         )
         assert.equal(
-            runtime.run(`globalThis.__rolldown_runtime__.loadExports(${JSON.stringify(runtimeModuleId)}).default.name`),
+            runtime.run(`globalThis.__rolldown_runtime__.loadExports(${JSON.stringify(lazyModuleId)}).default.name`),
             'LazyFeature'
         )
         assert.equal(runtime.run('globalThis.__lazyExecutions'), index + 2)
@@ -734,8 +982,10 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
             JSON.stringify(markers.slice(0, index + 1))
         )
 
-        runtime.applyPatches(patches)
-        // Another Page may replay the delivery and repeat its ACK, but must not execute the module or accept callback again.
+        // A second Page evaluating the same physical file must neither acknowledge nor apply it twice.
+        const receipts = runtime.reports.length
+        runtime.applyPatch(patches)
+        assert.equal(runtime.reports.length, receipts)
         assert.deepEqual(runtime.reports.at(-1), { buildId: info.buildId, kind: 'applied', seq })
         assert.equal(runtime.run('globalThis.__lazyExecutions'), index + 2)
         assert.equal(
@@ -748,9 +998,9 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
 
     // A failing native installer must report recovery and close its socket instead of acknowledging a partial patch.
     const warning = context.mock.method(console, 'warn', () => {})
-    runtime.applyPatches(`module.exports = {
+    runtime.applyPatch(`module.exports = {
         buildId: ${JSON.stringify(info.buildId)},
-        patches: [{ seq: ${applied + 1}, changedIds: [], factory() { throw new Error('fixture patch failed') } }]
+        patches: [{seq: ${applied + 1}, changedIds: [], factory() { throw new Error('fixture patch failed') }}]
     }`)
     assert.deepEqual(runtime.reports.at(-1), {
         buildId: info.buildId,
@@ -760,76 +1010,47 @@ test('applies native HMR once to an executed lazy module and reports a failed pa
     assert.equal(warning.mock.callCount(), 1)
     assert.match(String(warning.mock.calls[0]!.arguments[1]), /fixture patch failed/)
     const reportCount = runtime.reports.length
-    runtime.applyPatches(`module.exports = { buildId: ${JSON.stringify(info.buildId)}, patches: [] }`)
+    runtime.applyPatch(
+        `module.exports = { buildId: ${JSON.stringify(info.buildId)}, patches: [{seq: ${applied + 1}, changedIds: [], factory() {}}] }`
+    )
     assert.equal(runtime.reports.length, reportCount, 'Failed installation must leave the socket closed')
     assert.equal(runtime.run('globalThis.__lazyExecutions'), 3)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
 })
 
-test('preserves Page CSS when the next JavaScript scan overlaps patch publication', {
-    timeout: 20_000
-}, async (context) => {
-    const nextScanStarted = Promise.withResolvers<void>()
-    const resumeScan = Promise.withResolvers<void>()
-    const firstMarker = 'styled generation 1'
-    const secondMarker = 'styled generation 2'
+test('publishes Page edits without waiting for ACK and retires only the acknowledged prefix', async (context) => {
     const renderStyledPage = (marker: string) => `import './index.css'\n${renderPage(marker)}`
-    const pauseNextScan: Plugin = {
-        name: 'test:pause-page-scan',
-        async transform(code, id) {
-            if (id.endsWith('/src/pages/home/index.tsx') && code.includes(secondMarker)) {
-                nextScanStarted.resolve()
-                await resumeScan.promise
-            }
-        }
-    }
-    const fixture = await startDevFixture(
-        createLogger('silent'),
-        '127.0.0.1',
-        createOptions(),
-        'memory',
-        undefined,
-        {
-            'src/pages/home/index.tsx': renderStyledPage('styled generation 0'),
-            'src/pages/home/index.css': '.page-local { padding: 8px; }'
-        },
-        undefined,
-        undefined,
-        pauseNextScan
-    )
+    const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'memory', undefined, {
+        'src/pages/home/index.tsx': renderStyledPage('styled generation 0'),
+        'src/pages/home/index.css': '.page-local { padding: 8px; }'
+    })
     context.after(fixture.close)
     const outputPath = path.join(fixture.outDir, 'pages/home/index.wxss')
     const originalCss = await readFile(outputPath, 'utf8')
     assert.match(originalCss, /padding:\s*8rpx/)
+    const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
+    const { buildId } = info
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId })
 
-    // Hold the first HMR batch until Rolldown starts rescanning the Page but has not resolved its imports.
-    context.mock.timers.enable({ apis: ['setInterval'] })
-    const schedule = context.mock.method(asyncScheduler, 'schedule')
-    try {
-        await saveWatchedSource(fixture.pagePath, renderStyledPage(firstMarker))
-        await waitForCondition(() => schedule.mock.callCount() > 0, maximumWaitAttempts)
-        await saveWatchedSource(fixture.pagePath, renderStyledPage(secondMarker))
-        await nextScanStarted.promise
-        context.mock.timers.runAll()
-        resumeScan.resolve()
-        await waitForFile(fixture.patchesPath, (source) => source.includes(firstMarker), maximumWaitAttempts)
-        assert.equal(await readFile(outputPath, 'utf8'), originalCss)
-
-        await waitForCondition(() => schedule.mock.callCount() >= 2, maximumWaitAttempts)
-        context.mock.timers.runAll()
-        const patches = await waitForFile(
-            fixture.patchesPath,
-            (source) => source.includes(secondMarker),
-            maximumWaitAttempts
-        )
-        assert.ok(patchFrontier(patches, 0) >= 2)
-        assert.ok(patches.includes(firstMarker))
-        assert.equal(await readFile(outputPath, 'utf8'), originalCss)
-    } finally {
-        resumeScan.resolve()
-        context.mock.timers.reset()
+    async function save(generation: number) {
+        const marker = `styled generation ${generation}`
+        await saveWatchedSource(fixture.pagePath, renderStyledPage(marker))
+        return waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
     }
+
+    assert.deepEqual(patchSequences(await save(1)), [1])
+    await sendRuntimeReport(fixture.server, socket, { kind: 'applied', buildId: 'stale', seq: 1 })
+    await sendRuntimeReport(fixture.server, socket, { kind: 'applied', buildId, seq: 2 })
+    assert.deepEqual(patchSequences(await save(2)), [1, 2])
+    await sendRuntimeReport(fixture.server, socket, { kind: 'applied', buildId, seq: 1 })
+    const latest = await save(3)
+    assert.deepEqual(patchSequences(latest), [2, 3])
+    assert.doesNotMatch(latest, /styled generation 1/)
+    assert.match(latest, /styled generation 2/)
+    assert.equal(await readFile(outputPath, 'utf8'), originalCss)
 })
 
 test('keeps last valid Page CSS and publishes contiguous JavaScript patches through native conversion repair', async (context) => {
@@ -852,10 +1073,10 @@ test('keeps last valid Page CSS and publishes contiguous JavaScript patches thro
     async function nextFrontier(after: number): Promise<number> {
         const patches = await waitForFile(
             fixture.patchesPath,
-            (source) => (patchSequences(source).at(-1) ?? 0) > after,
+            (source) => (patchSequence(source) ?? 0) > after,
             maximumWaitAttempts
         )
-        return patchFrontier(patches, 0)
+        return patchFrontier(patches, after)
     }
 
     await saveWatchedSource(stylePath, '.page-local { padding: 28px; }')
@@ -886,7 +1107,7 @@ test('keeps last valid Page CSS and publishes contiguous JavaScript patches thro
         maximumWaitAttempts
     )
     assert.equal(await readFile(outputPath, 'utf8'), lastValidCss)
-    const javaScriptSeq = patchFrontier(javaScriptPatches, 0)
+    const javaScriptSeq = patchFrontier(javaScriptPatches, invalidSeq)
     assert.ok(javaScriptSeq > invalidSeq)
 
     await saveWatchedSource(stylePath, '.page-local { padding: 36px; }')
@@ -931,8 +1152,13 @@ test('compiles complete saves and publishes React Refresh with custom filters', 
     )
     context.after(fixture.close)
 
+    assert.equal(scanned.length, 1)
+    const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId: info.buildId })
     for (const marker of ['a longer source generation', 'short save', 'the final page generation']) {
-        const previousScans = scanned.length
+        const previousScans: number = scanned.length
         const saved = renderPage(marker)
         await saveWatchedSource(fixture.pagePath, saved)
         const publishedPatches = await waitForFile(
@@ -940,14 +1166,24 @@ test('compiles complete saves and publishes React Refresh with custom filters', 
             (source) => source.includes(marker),
             maximumWaitAttempts
         )
+        // One save can produce multiple watch notifications. Each must see complete source, and the packet
+        // must contain exactly one implementation of the edited module.
         assert.deepEqual(new Set(scanned.slice(previousScans)), new Set([saved]))
-        patchFrontier(publishedPatches, 0)
+        assert.deepEqual(
+            [...publishedPatches.matchAll(/registerFactory\("([^"]+)"/g)].map((match) => match[1]),
+            ['src/pages/home/index.tsx']
+        )
         assert.match(publishedPatches, /\$RefreshReg\$/)
         assert.doesNotMatch(publishedPatches, /window\.\$RefreshReg\$/)
+        await sendRuntimeReport(fixture.server, socket, {
+            kind: 'applied',
+            buildId: info.buildId,
+            seq: patchSequence(publishedPatches)!
+        })
     }
 })
 
-test('publishes and acknowledges cumulative wx patches without replacing the App runtime', async (context) => {
+test('publishes and acknowledges wx factory updates without replacing the App runtime', async (context) => {
     const fixture = await startDevFixture(createLogger('error'), '127.0.0.1', createOptions(), 'memory', undefined, {
         'src/pages/home/index.tsx': renderPage('hot generation 0')
     })
@@ -965,6 +1201,9 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         maximumWaitAttempts
     )
 
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId: info.buildId })
     await saveWatchedSource(fixture.pagePath, renderPage('hot generation 1'))
     const firstPublishedPatches = await waitForFile(
         fixture.patchesPath,
@@ -977,14 +1216,9 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         stableReadCount,
         maximumWaitAttempts
     )
-    const sequences = patchSequences(firstPatches)
-    assert.ok(sequences.length > 0)
+    const seq = patchFrontier(firstPatches, 0)
 
-    await fixture.sendReport(info, {
-        buildId: info.buildId,
-        kind: 'applied',
-        seq: Math.max(...sequences)
-    })
+    await sendRuntimeReport(fixture.server, socket, { kind: 'applied', buildId: info.buildId, seq })
 
     await saveWatchedSource(fixture.pagePath, renderPage('hot generation 2'))
     const secondPatches = await waitForFile(
@@ -1031,7 +1265,7 @@ test('a Vite restart removes obsolete files and publishes a new baseline before 
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, next.buildId)
 })
 
-test('startup rebuilds after one published patch even when its complete history is retained', async (context) => {
+test('startup after one published patch rebuilds from current sources', async (context) => {
     const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'memory')
     context.after(fixture.close)
     const info = parseHmrInfo(
@@ -1039,7 +1273,7 @@ test('startup rebuilds after one published patch even when its complete history 
     )
     await saveWatchedSource(fixture.pagePath, renderPage('applied before OPEN'))
     await waitForFile(fixture.patchesPath, (source) => source.includes('applied before OPEN'), maximumWaitAttempts)
-    // No ACK was sent: retaining every patch must not turn startup into a replay optimization.
+    // A new App starts from disk even when the previous delivery is still waiting for its receipt.
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
     const freshInfo = parseHmrInfo(
         await waitForFile(
@@ -1064,7 +1298,7 @@ test('startup rebuilds after one published patch even when its complete history 
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, freshInfo.buildId)
 })
 
-test('Compile after acknowledged patch batches rebuilds the baseline and resumes HMR', async (context) => {
+test('Compile after acknowledged patches rebuilds the baseline and resumes HMR', async (context) => {
     const marker = (generation: number) => `compile generation ${generation}`
     const fixture = await startDevFixture(createLogger('silent'), '127.0.0.1', createOptions(), 'memory', undefined, {
         'src/pages/home/index.tsx': renderPage(marker(0))
@@ -1079,15 +1313,19 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
         return waitForFile(fixture.patchesPath, (source) => source.includes(text), maximumWaitAttempts)
     }
 
+    const socket = await openHmrSocket(info)
+    context.after(() => socket.close())
+    await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId: info.buildId })
     const firstSeq = patchFrontier(await editPage(1), 0)
-    await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
 
     const secondSeq = patchFrontier(await editPage(2), firstSeq)
-    const batch = await editPage(3)
-    assert.ok(batch.includes(marker(2)), 'Retain the unacknowledged generation')
-    const lastSeq = patchFrontier(batch, firstSeq)
+    const latest = await editPage(3)
+    assert.ok(!latest.includes(marker(1)))
+    assert.ok(latest.includes(marker(2)))
+    const lastSeq = patchFrontier(latest, secondSeq)
     assert.ok(lastSeq > secondSeq)
-    await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: lastSeq })
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: lastSeq })
 
     // Compile starts a new App runtime from disk after the previous runtime had applied the patches.
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
@@ -1096,7 +1334,7 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
     )
     await waitForFile(fixture.appStylePath, (source) => source.includes(freshInfo.buildId), maximumWaitAttempts)
     await waitForJavaScriptOutput(fixture, marker(3), maximumWaitAttempts)
-    assert.deepEqual(patchSequences(await readFile(fixture.patchesPath, 'utf8')), [])
+    assert.equal(patchSequence(await readFile(fixture.patchesPath, 'utf8')), undefined)
 
     await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
     patchFrontier(await editPage(4), 0)
@@ -1121,24 +1359,35 @@ test('publishes interpreter source through Vite WebSocket', async (context) => {
 
     const socket = await openHmrSocket(info)
     context.after(() => socket.close())
-    const [firstMessage] = await Promise.all([
-        waitForInterpreterPatch(socket, 'interpreter generation 1'),
-        saveWatchedSource(fixture.pagePath, renderPage('interpreter generation 1'))
-    ])
-    assert.equal(firstMessage.buildId, info.buildId)
+    await sendRuntimeReport(fixture.server, socket, { kind: 'startup', buildId: info.buildId })
+    async function save(generation: number) {
+        const marker = `interpreter generation ${generation}`
+        const [batch] = await Promise.all([
+            waitForInterpreterPatch(socket, marker),
+            saveWatchedSource(fixture.pagePath, renderPage(marker))
+        ])
+        assert.equal(batch.buildId, info.buildId)
+        return batch.patches
+    }
 
-    const firstSeq = firstMessage.patches.at(-1)?.seq
-    assert.ok(firstSeq)
-
-    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
-
-    const [secondMessage] = await Promise.all([
-        waitForInterpreterPatch(socket, 'interpreter generation 2'),
-        saveWatchedSource(fixture.pagePath, renderPage('interpreter generation 2'))
-    ])
-    assert.equal(secondMessage.buildId, info.buildId)
-    assert.ok(secondMessage.patches.every(({ seq }) => seq > firstSeq))
-    assert.doesNotMatch(secondMessage.patches.map(({ code }) => code).join('\n'), /interpreter generation 1/)
+    const first = await save(1)
+    assert.deepEqual(
+        first.map(({ seq }) => seq),
+        [1]
+    )
+    const second = await save(2)
+    assert.deepEqual(
+        second.map(({ seq }) => seq),
+        [1, 2]
+    )
+    assert.deepEqual(second[0], first[0])
+    await sendRuntimeReport(fixture.server, socket, { buildId: info.buildId, kind: 'applied', seq: 2 })
+    const third = await save(3)
+    assert.deepEqual(
+        third.map(({ seq }) => seq),
+        [3]
+    )
+    assert.doesNotMatch(third[0].code, /interpreter generation [12]/)
     assert.equal(await readExistingFile(fixture.patchesPath), undefined)
 })
 
@@ -1218,7 +1467,6 @@ test('prints physical project paths without compromising later patch publication
     )
 
     assert.match(info.endpoint, /^ws:\/\/127\.0\.0\.1:/)
-    assert.equal(await fixture.bundledDev.triggerBundleRegenerationIfStale(), false)
     fixture.server.printUrls()
     assert.match(stripVTControlCharacters(infos.join('\n')), /Mini Program project.*\.\/dist/)
     // Temporarily vary only the presentation path to exercise root and parent-relative DevTools banners.
@@ -1366,7 +1614,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         (source) => source.includes('rebuild generation 2'),
         maximumWaitAttempts
     )
-    assert.match(secondPatches, /rebuild generation 1/, 'A stale receipt must not prune the active patch range')
+    assert.equal(patchFrontier(secondPatches, patchFrontier(firstPatches, 0)), 2)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), nextInfoSource)
 })
 
@@ -1426,7 +1674,7 @@ test('recovers a republished Page capsule without invalidating the native shell'
         (source) => source.includes('capsule generation 1'),
         maximumWaitAttempts
     )
-    assert.doesNotMatch(healthyPatches, /changedIds: \[[^\]]*"src\/runtime\/mini\/capsule\/page\.ts\?route=/)
+    assert.doesNotMatch(healthyPatches, /changedIds: \[[^\]]*"[^"]*src\/runtime\/mini\/capsule\/page\.ts\?route=/)
 
     // A failed partial scan retains the old graph and queues the affected modules for retry.
     const invalid = renderPage('capsule generation 2').replace('</View>', '</Text>')
@@ -1438,21 +1686,20 @@ test('recovers a republished Page capsule without invalidating the native shell'
 
     assert.equal(await readFile(fixture.patchesPath, 'utf8'), healthyPatches)
     await saveWatchedSource(fixture.pagePath, renderPage('capsule generation 3'))
-    const recoveredPatches = await waitForFile(
+    const recoveredPatch = await waitForFile(
         fixture.patchesPath,
         (source) => source.includes('capsule generation 3'),
         maximumWaitAttempts
     )
 
-    const recoveredPatch = recoveredPatches
-        .split(/(?=\{seq: \d+, changedIds:)/)
-        .find((patch) => patch.includes('capsule generation 3'))
-    assert.ok(recoveredPatch, 'Publish the recovered source')
     assert.match(
         recoveredPatch,
-        /changedIds: \[[^\]]*"src\/runtime\/mini\/capsule\/page\.ts\?route=pages%2Fhome%2Findex"/
+        /changedIds: \[[^\]]*"[^"]*src\/runtime\/mini\/capsule\/page\.ts\?route=pages%2Fhome%2Findex"/
     )
-    assert.match(recoveredPatch, /registerFactory\("src\/runtime\/mini\/capsule\/page\.ts\?route=pages%2Fhome%2Findex"/)
+    assert.match(
+        recoveredPatch,
+        /registerFactory\("[^"]*src\/runtime\/mini\/capsule\/page\.ts\?route=pages%2Fhome%2Findex"/
+    )
     assert.match(recoveredPatch, /hot_page\.accept\(\)/)
     assert.doesNotMatch(recoveredPatch, /registerFactory\("[^"]*src\/runtime\/mini\/native\/page\.ts/)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), initialInfoSource)

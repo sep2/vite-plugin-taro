@@ -38,7 +38,7 @@ async function main(): Promise<void> {
         input: path.join(packageRoot, 'src/index.ts'),
         platform: 'node',
         external: isExternal,
-        plugins: [createBundleDependenciesPlugin(packageRoot)],
+        plugins: [createBundleDependenciesPlugin()],
         output: {
             file: path.join(distRoot, 'index.js'),
             format: 'esm',

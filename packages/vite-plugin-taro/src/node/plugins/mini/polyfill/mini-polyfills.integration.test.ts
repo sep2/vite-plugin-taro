@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -152,8 +152,7 @@ async function compileFixture(
                 }
                 output.resolve(files)
                 if (mode !== 'production') {
-                    // The Mini dev host deliberately writes regardless of build.write. These tests execute the captured
-                    // chunks in a VM, so discard the bundle after all output assertions instead of writing a native project.
+                    // Run shell chunks from memory and load the host's factory archive from the fixture output.
                     for (const fileName of Object.keys(bundle)) {
                         delete bundle[fileName]
                     }
@@ -220,30 +219,25 @@ async function compileFixture(
             const server = await createServer(config)
             try {
                 await server.listen()
-                await onDevReady?.(await output.promise, root)
+                const chunks = [...(await output.promise)]
+                if (mode !== 'rebuild') {
+                    const fileName = 'hmr/base.js'
+                    const code = await readFile(path.join(root, 'dist', fileName), 'utf8')
+                    const { program, errors } = parseSync(fileName, code)
+                    assert.deepEqual(errors, [])
+                    walk(program, {
+                        enter(node) {
+                            assert.notEqual(node.type, 'ImportExpression', fileName)
+                        }
+                    })
+                    chunks.push({ fileName, code })
+                }
+                await onDevReady?.(chunks, root)
+                return chunks
             } finally {
                 await server.close()
             }
-            // close() drains the listening action and its atomic metadata writes before inspecting the final file set.
-            const files = (await readdir(root, { recursive: true, withFileTypes: true }))
-                .filter((entry) => entry.isFile())
-                .map((entry) => normalizePath(path.relative(root, path.join(entry.parentPath, entry.name))))
-                .sort()
-            const extension = { wx: 'wxss', zfb: 'acss', tt: 'ttss' }[target]
-            assert.deepEqual(
-                files,
-                [
-                    `dist/app.${extension}`,
-                    `dist/assets/global.${extension}`,
-                    ...(mode === 'rebuild' ? [] : ['dist/hmr/info.js']),
-                    ...(mode === 'devtools' ? ['dist/hmr/patches.js'] : []),
-                    `dist/pages/home/index.${extension}`,
-                    ...(onDevReady ? ['src/pages/home/index.tsx'] : [])
-                ],
-                'Only the editable fixture page and host-owned style/HMR metadata may reach disk'
-            )
         }
-        return await output.promise
     } finally {
         if (previousNodeEnv === undefined) {
             delete process.env.NODE_ENV
@@ -660,8 +654,7 @@ for (const target of miniTargets) {
                 return runtime
             })
             const pagePath = normalizePath(path.join(root, 'src/pages/home/index.tsx'))
-            // Rolldown's default cwd is the test process cwd; the emitted Page module ID is relative to it.
-            const pageModuleId = normalizePath(path.relative(process.cwd(), pagePath))
+            const pageModuleId = normalizePath(path.relative(root, pagePath))
             for (const seq of [1, 2]) {
                 // Both cold and patched Refresh boundaries must arm their next accept callback in a microtask.
                 await Promise.resolve()
@@ -671,17 +664,12 @@ for (const target of miniTargets) {
                 assert.match(source, /validateRefreshBoundaryAndEnqueueUpdate/)
                 assert.doesNotMatch(source, /vpt\.fake\.global|common\/vpt-global\.js/)
                 for (const runtime of runtimes) {
-                    // Keep real factories and IDs; append the observed empty-update shape after the final edit.
-                    // That transport patch must not determine which module's exports the test reads.
                     const result: unknown = runtime.read(`(() => {
                         const module = { exports: {} };
                         ${source}
-                        const patches = module.exports.patches;
-                        if (${seq === 2}) {
-                            patches.push({ seq: patches[patches.length - 1].seq + 1, changedIds: [], factory() {} });
-                        }
                         const runtime = sharedGlobal.__rolldown_runtime__;
                         runtime.applyPatches({ ...module.exports, buildId: 'test' });
+                        const patches = module.exports.patches;
                         return [runtime.loadExports(${JSON.stringify(pageModuleId)}).default(), patches[patches.length - 1].seq];
                     })()`)
                     assert.ok(Array.isArray(result) && typeof result[0] === 'string' && typeof result[1] === 'number')

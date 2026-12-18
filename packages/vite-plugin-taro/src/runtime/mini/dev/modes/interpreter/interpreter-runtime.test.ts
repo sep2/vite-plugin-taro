@@ -3,7 +3,7 @@ import test from 'node:test'
 import type { DevRuntime } from 'rolldown/experimental/runtime'
 import { type RuntimeControlMessage, runtimeControlEvent, runtimeReportEvent } from '../../hmr-protocol.ts'
 import type { MiniSocketTask } from '../../mini-hmr-runtime.ts'
-import { type InterpreterServerMessage, interpreterServerEvent } from './interpreter-protocol.ts'
+import { interpreterServerEvent, type SourceBatch } from './interpreter-protocol.ts'
 
 type TestHotContext = Readonly<{
     accept: (callback?: (moduleExports: unknown) => void) => void
@@ -24,7 +24,7 @@ type CapturedSocket = MiniSocketTask &
     Readonly<{
         connectOptions: ConnectOptions
         closed: Array<Readonly<{ code: number; reason: string }>>
-        emitMessage: (message: InterpreterServerMessage) => void
+        emitMessage: (message: SourceBatch) => void
         emitControl: (message: RuntimeControlMessage) => void
         emitEvent: (event: string, data: unknown) => void
     }>
@@ -139,14 +139,16 @@ test('interprets cumulative source and reports its application frontier', async 
     assert.deepEqual(socket.connectOptions.protocols, ['vite-hmr'])
 
     socket.emitMessage({
-        kind: 'patches',
         buildId: 'build',
-        patches: [{ seq: 1, changedIds: ['page'], code: interpretedCode }]
+        patches: [
+            { seq: 1, changedIds: ['page'], code: interpretedCode.replace('interpreted', 'intermediate') },
+            { seq: 2, changedIds: ['page'], code: interpretedCode }
+        ]
     })
 
     assert.deepEqual(acceptedExports, { value: 'interpreted' })
     assert.deepEqual(runtime.loadExports('page'), { value: 'interpreted' })
-    assert.deepEqual(reports, [{ buildId: 'build', kind: 'applied', seq: 1 }])
+    assert.deepEqual(reports, [{ buildId: 'build', kind: 'applied', seq: 2 }])
     assert.equal(sockets.length, 1)
 })
 
@@ -164,7 +166,6 @@ test('reads live app globals while retaining patch-local bindings outside the ho
     const socket = sockets[0]
     assert.ok(socket)
     socket.emitMessage({
-        kind: 'patches',
         buildId: 'build',
         patches: [
             {
@@ -207,7 +208,6 @@ for (const ambient of ['undefined', 'another runtime'] as const) {
             const socket = harness.sockets[0]
             assert.ok(socket)
             socket.emitMessage({
-                kind: 'patches',
                 buildId: 'build',
                 patches: [
                     {
@@ -247,7 +247,6 @@ test('ignores unrelated events and stops stale-build source without interpreting
     assert.deepEqual(socket.closed, [])
 
     socket.emitMessage({
-        kind: 'patches',
         buildId: 'stale-build',
         patches: [{ seq: 1, changedIds: ['page'], code: "throw new Error('must not run')" }]
     })
@@ -264,14 +263,12 @@ test('stops the socket after interpreter failure and requests a complete build',
     const socket = sockets[0]
     assert.ok(socket)
     socket.emitMessage({
-        kind: 'patches',
         buildId: 'build',
         patches: [{ seq: 1, changedIds: ['page'], code: "throw new Error('broken program')" }]
     })
 
     // A late message must not install factories after shared failure handling has stopped this socket.
     socket.emitMessage({
-        kind: 'patches',
         buildId: 'build',
         patches: [{ seq: 1, changedIds: ['page'], code: interpretedCode }]
     })

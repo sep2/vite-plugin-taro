@@ -95,20 +95,34 @@ async function createStyleFixture(
     const capture = cssPost.transform
     assert.ok(typeof capture === 'function')
 
-    // Tests mutate only the compiler-owned graph; retained CSS must never override its current reachability or order.
-    const graph = new Map<
-        string,
-        Readonly<{ importedIds: readonly string[]; dynamicallyImportedIds: readonly string[] }>
-    >([
-        ['/app.js', { importedIds: ['/app.css'], dynamicallyImportedIds: [] }],
-        ['/app.css', { importedIds: [], dynamicallyImportedIds: [] }]
-    ])
+    type Imports = { importedIds: string[]; dynamicallyImportedIds: string[] }
+    const modules = new Map<string, Imports>()
+    // Mutations represent new compiler rows delivered on the next update.
+    let importsChanged = false
+    const graph = {
+        set(id: string, imports: Imports) {
+            modules.set(id, imports)
+            importsChanged = true
+        },
+        delete(id: string) {
+            modules.delete(id)
+            assert.ok(typeof plugin.watchChange === 'function')
+            Reflect.apply(plugin.watchChange, {}, [id, { event: 'delete' }])
+        },
+        clear() {
+            for (const id of modules.keys()) {
+                graph.delete(id)
+            }
+        }
+    }
+    graph.set('/app.js', { importedIds: ['/app.css'], dynamicallyImportedIds: [] })
+    graph.set('/app.css', { importedIds: [], dynamicallyImportedIds: [] })
     const context = {
         environment: { config: { root } },
         resolve: async (id: string) => ({ id }),
         getModuleInfo(id: string) {
             assert.equal(this, context, 'Graph reads must retain their plugin context')
-            return graph.get(id)
+            return modules.get(id)
         },
         addWatchFile() {},
         emitFile: testContext.mock.fn()
@@ -128,7 +142,12 @@ async function createStyleFixture(
         errors,
         published,
         publish,
-        update: (code: string) => plugin.finalizeUpdate([{ code, filename: 'app.js', seq: 1 }], publish),
+        update(code: string) {
+            const artifact = { code, filename: 'app.js', seq: 1 }
+            const packet = importsChanged ? { ...artifact, importsChanged } : artifact
+            importsChanged = false
+            return plugin.finalizeUpdate([packet], publish)
+        },
         async capture(id: string, source: string) {
             await Reflect.apply(capture, context, [source, id])
         },
@@ -443,8 +462,11 @@ test('reuses unchanged CSS and candidate tables while rewriting each current pat
     const fixture = await createStyleFixture(context, false, createMiniStyleEntries('/app.js', [], '.wxss'))
     await fixture.transform('/app.css', tailwind(['py-5.5']))
     const first = await fixture.update("const first = 'py-5.5'")
+    const before = projections.length
+    await fixture.transform('/app.css', tailwind(['py-5.5']))
     const unchanged = await fixture.update("const next = 'py-5.5'")
-    assert.deepEqual(first, [{ code: "const first = 'py-5_d5'", filename: 'app.js', seq: 1 }])
+    assert.equal(projections.length, before, 'Equivalent imports, candidates and CSS reuse the projection')
+    assert.deepEqual(first, [{ code: "const first = 'py-5_d5'", filename: 'app.js', seq: 1, importsChanged: true }])
     assert.deepEqual(unchanged, [{ code: "const next = 'py-5_d5'", filename: 'app.js', seq: 1 }])
     assert.match(fixture.published[0]!.source, /\.py-5_d5/)
     assert.equal(fixture.published.length, 1)

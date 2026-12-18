@@ -10,7 +10,7 @@ import { DevRuntime } from 'rolldown/experimental/runtime'
 import { normalizePath } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
-import type { PatchUpdate } from '../dev/hmr-protocol.ts'
+import { createFactoryGraphPlugin, type FactoryPacket } from '../dev/factory-graph.ts'
 import { vptGlobalBindingId, vptGlobalOutputPath } from '../module/module.ts'
 import { renderNative } from '../render/native.ts'
 import { createMiniGlobalPlugin } from './create-mini-global-plugin.ts'
@@ -83,7 +83,8 @@ test('real HMR factories reuse the registered binding without rediscovering the 
         }
     })
     // DevEngine callbacks append actual patches and failures; each full output replaces the immutable baseline snapshot.
-    const patches: PatchUpdate[] = []
+    const factories = createFactoryGraphPlugin()
+    const patches: FactoryPacket[] = []
     const failures: unknown[] = []
     let chunks: readonly OutputChunk[] = []
     const engine = await dev(
@@ -98,6 +99,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
                 }
             },
             plugins: [
+                factories.plugin,
                 {
                     name: globalPlugin.name,
                     resolveId: globalPlugin.resolveId,
@@ -148,12 +150,14 @@ test('real HMR factories reuse the registered binding without rediscovering the 
                     failures.push(result)
                     return
                 }
-                for (const { update } of result.updates) {
-                    if (update.type === 'Patch') {
-                        patches.push(update)
-                    } else if (update.type !== 'Noop') {
-                        failures.push(update)
-                    }
+                const { update } = result
+                if (update.type === 'Changed') {
+                    void factories.graph.render(engine, update.gen, update.staleIds).then(
+                        (packets) => patches.push(...packets),
+                        (error) => failures.push(error)
+                    )
+                } else if (update.type === 'FullReload') {
+                    failures.push(update)
                 }
             }
         }
@@ -161,7 +165,6 @@ test('real HMR factories reuse the registered binding without rediscovering the 
     t.after(() => engine.close())
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('global-test')
     const main = chunks.find((chunk) => normalizePath(chunk.facadeModuleId ?? '') === normalizePath(entry))
     assert.ok(main)
     const runtimeContexts = ['', 'delete this.globalThis;', 'let globalThis;'].map((setup) => {
@@ -184,17 +187,16 @@ test('real HMR factories reuse the registered binding without rediscovering the 
     assert.deepEqual(failures, [])
     assert.equal(patches.length, 1)
     const patch = patches[0]
+    assert.deepEqual(patch.rows, [], 'Only the initial output needs package placement rows')
     assert.match(patch.code, /vpt:global-binding/)
     assert.doesNotMatch(patch.code, /common\/vpt-global\.js|vpt\.fake\.global|require\(/)
     for (const [index, fixture] of runtimeContexts.entries()) {
         runInContext(patch.code, fixture.context)
-        for (const id of patch.changedIds) {
-            fixture.runtime.removeModuleCache(id)
-            fixture.runtime.initModule(id)
-            const exports = fixture.runtime.loadExports(id)
-            assert.equal(exports.root, runInContext('this', fixture.context))
-            assert.equal(exports.value, 2)
-        }
+        assert.ok(fixture.runtime.hasFactory('entry.js'))
+        fixture.runtime.removeModuleCache('entry.js')
+        const exports = fixture.runtime.initModule('entry.js')
+        assert.equal(exports.root, runInContext('this', fixture.context))
+        assert.equal(exports.value, 2)
         assert.equal(runInContext('discoveries', fixture.context), 0)
         assert.equal(runInContext('typeof globalThis', fixture.context), index === 0 ? 'object' : 'undefined')
     }

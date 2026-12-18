@@ -90,11 +90,9 @@ test('adapts the Alipay socket while installing both patch modes on the shared r
                 type: 'custom',
                 event: interpreterServerEvent,
                 data: {
-                    kind: 'patches',
                     buildId: 'interpreter',
                     patches: [
                         {
-                            type: 'Patch',
                             seq: 1,
                             changedIds: ['new-module'],
                             code: "queueMicrotask(() => {}); __rolldown_runtime__.registerFactory('new-module', () => {})"

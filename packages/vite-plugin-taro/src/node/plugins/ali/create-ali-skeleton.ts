@@ -68,12 +68,12 @@ import { createAliTemplate } from './create-ali-template.ts'
  * model: no synthetic Page, native lifecycle, route, or template exists merely to make code eligible for asynchronous loading.
  */
 export function createAliSkeleton(
-    { bundle, pages, subpackages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
+    { componentExports, pages, subpackages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
     contract: MiniContract
 ): Rolldown.EmittedAsset[] {
-    const { options, output, taro } = contract
+    const { options, output } = contract
     const template = createAliTemplate()
-    const componentConfig = collectTemplateComponentConfig(bundle, taro.componentsReactPath, nativeComponents)
+    const componentConfig = collectTemplateComponentConfig(componentExports, nativeComponents)
     const nativeComponentConfig = createNativeComponentConfig(nativeComponents)
     const recursiveComponentJson = createRecursiveComponentJson(nativeComponentConfig)
     const baseTemplateSource = buildAliBaseTemplate(template.buildTemplate(componentConfig))

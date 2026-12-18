@@ -1,7 +1,6 @@
 import path from 'node:path'
 import type { Rolldown } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
-import { normalizeModuleId } from '../../../utils/modules.ts'
 import { createAppConfig, getPageConfig } from '../../../utils/project-config.ts'
 import type { ResolvedPage } from '../../page/resolve-page.ts'
 import type { MiniJsonObject, MiniNativeComponentRegistration } from '../mini-contract.ts'
@@ -122,13 +121,9 @@ export function createNativeComponentConfig(
 
 /** Collects reachable host exports and native JSX fields for one native template implementation. */
 export function collectTemplateComponentConfig(
-    bundle: Rolldown.OutputBundle,
-    componentsModulePath: string,
+    componentExports: readonly string[],
     nativeComponents: readonly MiniNativeComponentRegistration[]
 ): SkeletonTemplateComponentConfig {
-    const components = findBundleModule(bundle, componentsModulePath)
-    const renderedComponentNames = (components?.renderedExports ?? []).map(toDashed)
-
     return {
         includes: new Set([
             'view',
@@ -157,7 +152,7 @@ export function collectTemplateComponentConfig(
             'textarea',
             'progress',
             'button',
-            ...renderedComponentNames.filter((name) => name !== customWrapperName)
+            ...componentExports.map(toDashed).filter((name) => name !== customWrapperName)
         ]),
         exclude: new Set(),
         thirdPartyComponents: new Map<string, Set<string>>([
@@ -192,20 +187,6 @@ export function replaceExactlyOnce(source: string, current: string, replacement:
 export function toRootRelativePath(pagePath: string, rootFileName: string): string {
     const relativePath = path.posix.relative(path.posix.dirname(pagePath), rootFileName)
     return relativePath.startsWith('.') ? relativePath : `./${relativePath}`
-}
-
-/** Finds one physical module in final chunk metadata. */
-function findBundleModule(bundle: Rolldown.OutputBundle, resolvedId: string): Rolldown.RenderedModule | undefined {
-    const normalizedResolvedId = normalizeModuleId(resolvedId)
-    for (const output of Object.values(bundle)) {
-        if (output.type !== 'chunk') {
-            continue
-        }
-        const found = Object.entries(output.modules).find(([id]) => normalizeModuleId(id) === normalizedResolvedId)
-        if (found) {
-            return found[1]
-        }
-    }
 }
 
 /** Converts a component export name to its native dashed host name. */

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Rolldown } from 'vite'
 import { resolvePage } from '../page/resolve-page.ts'
 import { createWxMiniContract } from './plugins.ts'
 
@@ -55,7 +54,7 @@ test('preserves top-level application glass-easel settings without injecting Pag
     })
     const output = configured.output.generateProjectSkeleton(
         {
-            bundle: {},
+            componentExports: [],
             pages: configured.options.pages.map(resolvePage),
             subpackages: [],
             nativeComponents: [],
@@ -76,7 +75,7 @@ test('creates native rendering and configuration assets', () => {
     const { projectConfigFilename, projectPrivateConfigFilename } = contract.output
     const output = contract.output.generateProjectSkeleton(
         {
-            bundle: {} as Rolldown.OutputBundle,
+            componentExports: [],
             pages: contract.options.pages.map(resolvePage),
             subpackages: [{ root: 'sub/p_example', pages: [] }],
             isProduction: false,

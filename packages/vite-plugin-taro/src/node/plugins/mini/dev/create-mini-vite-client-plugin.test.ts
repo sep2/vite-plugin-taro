@@ -9,7 +9,7 @@ import { createMemoryTestProject } from '../../../tests/create-memory-test-proje
 import { toViteFileImportPath } from '../../../utils/modules.ts'
 import { packageRequire, resolveVptRuntime } from '../../../utils/packages.ts'
 import { createMiniViteClientPlugin } from './create-mini-vite-client-plugin.ts'
-import type { BundledDev } from './mini-dev-options.ts'
+import { requireBundledDev } from './mini-dev-options.ts'
 
 const viteClientId = normalizePath(
     path.join(path.dirname(packageRequire.resolve('vite/package.json')), 'dist/client/client.mjs')
@@ -60,8 +60,7 @@ for (const base of ['/', '/native/']) {
             build: { rolldownOptions: { input: entry } }
         })
         t.after(() => server.close())
-        const bundledDev: unknown = server.environments.client.bundledDev
-        assert.ok(hasBundledOptions(bundledDev))
+        const bundledDev = requireBundledDev(server.environments.client.bundledDev)
         // Exercise Vite's actual native aliases and bundled-client resolver while executing only the helper module.
         const options = await bundledDev.getRolldownOptions()
         const result = await build({
@@ -89,15 +88,6 @@ for (const base of ['/', '/native/']) {
             assert.equal(Reflect.apply(helper, undefined, ['style.css', '.page { color: red; }']), undefined)
         }
     })
-}
-
-function hasBundledOptions(value: unknown): value is Pick<BundledDev, 'getRolldownOptions'> {
-    return (
-        value !== null &&
-        typeof value === 'object' &&
-        'getRolldownOptions' in value &&
-        typeof value.getRolldownOptions === 'function'
-    )
 }
 
 test('leaves other module requests and server environments to their own resolvers', () => {

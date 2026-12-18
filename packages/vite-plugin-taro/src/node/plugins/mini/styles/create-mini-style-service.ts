@@ -9,7 +9,6 @@ import { createMiniTransformer } from './create-mini-transformer.ts'
 import { miniHtmlBase } from './mini-html-base.ts'
 import { globalStyleName } from './mini-style-names.ts'
 import { minifyMiniStylesheet } from './minify-mini-stylesheet.ts'
-import { pageStyleBytesKey } from './page-style-bytes.ts'
 import { projectMiniStyles } from './project-mini-styles.ts'
 
 /** Persistent Tailwind state owned by one physical CSS root across incremental Rolldown transforms. */
@@ -88,8 +87,8 @@ const tailwindcssEntryPath = normalizePath(path.join(tailwindcssBasedir, 'index.
  *
  * The pipeline deliberately gives each subsystem one responsibility:
  *
- * 1. Rolldown owns module reachability and invalidation. VPT reads `getModuleInfo()` and registers watch files, but does not
- *    maintain a second import graph or decide independently which root should rerun.
+ * 1. Rolldown owns module reachability and invalidation. The factory graph compares delivered import rows. The
+ *    style service reads `getModuleInfo()` for projection and registers the files watched by each Tailwind root.
  * 2. The persistent Tailwind generator owns candidate discovery and incremental candidate removal. VPT invokes it only from
  *    the owning CSS root's Rolldown transform and never rescans the project during output publication.
  * 3. Vite owns preprocessors, PostCSS, CSS Modules, and final module CSS semantics. VPT observes the input to the resolved
@@ -153,14 +152,15 @@ const tailwindcssEntryPath = normalizePath(path.join(tailwindcssBasedir, 'index.
  * preserving ordinary bundle bytes.
  *
  * `createFinalizeOutput()` composes a strict build converter and an HMR-only recovery wrapper. Both retain the same latest
- * successful conversion per file and candidate identity. Every transaction supplies a fresh live-graph projection, but byte-identical CSS skips PostCSS and
+ * successful conversion per file and candidate identity. A changed import list, CSS source, or candidate set invalidates the projection.
+ * JavaScript-only patches reuse the current candidate set. Byte-identical CSS skips PostCSS and
  * Lightning CSS independently for each file. Equal candidate contents reuse the same set and replacement table even when
  * the projection allocated a new set. Changed candidates never reuse stale replacements. Invalid CSS is never cached; rejected
  * transactions do not advance the snapshot.
  *
  * ### 5a. Complete-build commit
  *
- * Automatic placement of split-style Page packages prepares native CSS at renderStart so packing counts emitted bytes.
+ * The plugin calls `prepareBuild()` at renderStart when packing needs split Page stylesheet sizes.
  * The adapter's post-order generateBundle reuses that transaction, or prepares it here when no reservation is needed.
  * It gathers all JavaScript chunks, finalizes them as one operation, and only then mutates the bundle. It assigns converted code, clears invalid source maps, removes Vite's intermediate browser stylesheet, and always
  * emits the App stylesheet with HTML defaults and every Page stylesheet, including empty Pages. Native output hooks run
@@ -168,7 +168,8 @@ const tailwindcssEntryPath = normalizePath(path.join(tailwindcssBasedir, 'index.
  *
  * ### 5b. Development commit
  *
- * The development host calls `finalizeUpdate()` after Rolldown produces patch factories or a complete-output notification.
+ * The factory host calls `finalizeUpdate()` once the application graph is complete. Initial package placement
+ * reads the sizes of those published stylesheets. Subsequent patches reuse the same projection and conversion pipeline.
  * Finalization uses the graph reader passed to `bindEntries()` by the Mini compiler's `renderStart` hook, observing the compiler's
  * current graph. The host's atomic writer publishes valid native CSS before `finalizeUpdate()` returns converted patch factories.
  * CSS conversion errors retain only the affected file's last valid styles; they do not block valid patches or healthy stylesheets.
@@ -185,7 +186,7 @@ const tailwindcssEntryPath = normalizePath(path.join(tailwindcssBasedir, 'index.
  * - `policy.cssCodeSplit`: native-style ownership policy captured before disabling Vite's browser-only splitting;
  * - `policy.cssMinify`: native-style minification captured before disabling Vite's intermediate pass, then resolved once;
  * - `resolvedEntries`: App/Page metadata with graph-exact capsule identities resolved before each complete output;
- * - `graphContext`: the active Rolldown graph reader needed by host calls made outside plugin hooks;
+ * - `graphContext`: the active Rolldown graph reader for build and update projections;
  * - `styleByModuleId`: the latest successful Vite CSS plus optional Tailwind state at one normalized module identity;
  * - `publishedStylesheets`: the last durably published bytes per development stylesheet for unchanged-write suppression;
  * - `finalizeOutput`: resolved output options, the fixed transformer, and the latest successful per-file CSS/candidate snapshot.
@@ -201,31 +202,32 @@ const tailwindcssEntryPath = normalizePath(path.join(tailwindcssBasedir, 'index.
  * Building one exact candidate precheck costs `O(C)` candidate bytes and testing a chunk costs `O(J)` source bytes. Matching
  * chunks then parse and walk in `O(J)`; replacing `Kᵢ` candidate tokens in literal `i` costs `O(LᵢKᵢ)` while preserving
  * untouched bytes through Rolldown's native editor. Comparing candidate sets costs `O(C)` without sorting. Retained memory
- * is `O(B + C + D + F)` for latest CSS, candidate sets, compiler dependencies, and watched file identities; no second application
- * graph is retained. The Tailwind generator stays alive across candidate edits to avoid repeating source normalization and
- * compiler initialization. Successful native CSS conversions are reused while projected CSS is unchanged; failures retry;
- * no extra source reads or graph traversals are needed.
+ * in the style service is `O(B + C + D + F)` for CSS, candidates, compiler dependencies and watched files. The Tailwind
+ * generator stays alive across candidate edits to reuse normalized sources and compiler state. Successful native CSS
+ * conversions are reused while projected CSS is unchanged; failures retry on the next update.
  */
 export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, policy: StylePolicy) {
     // Construction fixes the output policy and transformer; all builds and HMR reuse this bounded conversion cache.
     const finalizeOutput = createFinalizeOutput(contract.styles, policy.cssMinify, policy.logger)
-    // Page shells publish their stylesheet sizes before renderChunk; generateBundle emits those same bytes.
-    let budgetedStyles: Awaited<ReturnType<typeof finalizeOutput.build>> | undefined
     // bindEntries atomically replaces these entry records with resolved capsules while preserving native output metadata.
     let resolvedEntries: MiniEntries
-    // bindEntries installs this mutable context because the development host finalizes output outside a Rolldown plugin hook.
+    // Each complete output binds the live graph used for both placement and subsequent updates.
     let graphContext: ModuleGraph
     // This mutable map is the only retained style store: Vite and Tailwind update separate fields at one module identity.
     const styleByModuleId = new Map<string, StyleModule>()
     // Each mutable per-file frontier advances after a durable write, allowing partial publication failures to retry safely.
     const publishedStylesheets = new Map<string, string>()
 
-    function prepareBuildStyles(graph: ModuleGraph) {
-        return finalizeOutput.build(projectMiniStyles(resolvedEntries, styleByModuleId, graph, policy.cssCodeSplit))
+    // New transforms can run while the host awaits CSS conversion or file writes. Commit the revision we read.
+    let revision = 0
+    let publishedRevision = -1
+
+    function projectStyles() {
+        return projectMiniStyles(resolvedEntries, styleByModuleId, graphContext, policy.cssCodeSplit)
     }
 
     return {
-        /** Resolves exact graph roots and captures the graph reader used by host calls outside plugin hooks. */
+        /** Resolves exact graph roots and captures their live graph reader. */
         async bindEntries(context: BuildContext, entries: MiniEntries): Promise<void> {
             // Resolve through Rolldown rather than reconstructing real paths, whose drive casing and separators vary on Windows.
             const resolveEntry = async <Entry extends MiniEntries['appEntry']>(entry: Entry) => ({
@@ -239,24 +241,22 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
             // Commit App and Pages together so finalization never observes a partially resolved ownership snapshot.
             resolvedEntries = { appEntry, pageEntries }
             graphContext = context
-            const packagePages = policy.cssCodeSplit ? pageEntries.filter((page) => page.option.subpackage) : []
-            budgetedStyles = packagePages.length ? await prepareBuildStyles(context) : undefined
-            if (budgetedStyles) {
-                for (const page of packagePages) {
-                    const shell = (await context.resolve(page.shellId))!
-                    // Refresh even cached shells: a CSS-only edit can change the emitted companion without touching JS.
-                    context.getModuleInfo(shell.id)!.meta[pageStyleBytesKey] = budgetedStyles.getPageStyleBytes(
-                        page.styleName
-                    )
-                }
-            }
+            revision++
+        },
+
+        getStyleBytes(fileName: string): number {
+            return Buffer.byteLength(publishedStylesheets.get(fileName) ?? '')
         },
 
         /** Captures CSS after the owning preprocessor and CSS Modules pipeline succeeds. */
         captureCss(css: string, id: string): void {
             const styleId = normalizeModuleId(id)
             // Tailwind compilation runs earlier, so CSS capture must preserve the root state at this identity.
-            styleByModuleId.set(styleId, { css, tailwind: styleByModuleId.get(styleId)?.tailwind })
+            const previous = styleByModuleId.get(styleId)
+            if (previous?.css !== css) {
+                styleByModuleId.set(styleId, { css, tailwind: previous?.tailwind })
+                revision++
+            }
         },
 
         /** Compiles a Tailwind root and returns its complete watch set to the compiler adapter. */
@@ -267,7 +267,10 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
             const previous = style?.tailwind
             // A file can stop being a Tailwind root during HMR without discarding its last-good Vite CSS.
             if (!isTailwindRoot(code)) {
-                styleByModuleId.set(rootId, { css: style?.css, tailwind: undefined })
+                if (previous) {
+                    styleByModuleId.set(rootId, { css: style.css, tailwind: undefined })
+                    revision++
+                }
                 return
             }
 
@@ -275,6 +278,9 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
             const reusable = previous?.invalidated ? undefined : previous
             const compiled = await compileTailwindRoot(policy.root, rootId, code, reusable)
             // Replace the retained root record only after generation has produced a complete result.
+            if (!previous || !equalCandidates(previous.classSet, compiled.root.classSet)) {
+                revision++
+            }
             styleByModuleId.set(rootId, { css: style?.css, tailwind: compiled.root })
             // Compiler dependencies trigger generator replacement, while candidate files trigger incremental regeneration.
             return {
@@ -284,7 +290,11 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
         },
 
         /** Invalidates every Tailwind root fed by one changed compiler dependency; candidate edits reuse the engine. */
-        invalidate(id: string): void {
+        invalidate(id: string, event: 'create' | 'update' | 'delete'): void {
+            // Deleted modules have no replacement row in the compiler payload.
+            if (event === 'delete') {
+                revision++
+            }
             const dependencyId = normalizeModuleId(id)
             styleByModuleId.forEach((style, styleId) => {
                 if (style.tailwind?.dependencies.has(dependencyId)) {
@@ -297,15 +307,13 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
             })
         },
 
-        /** Converts the final chunks with the candidates that produced this output's stylesheets. */
-        async finalizeBuild(artifacts: readonly JavaScriptArtifact[], graph: ModuleGraph) {
-            const prepared = budgetedStyles ?? (await prepareBuildStyles(graph))
-            budgetedStyles = undefined
-            return prepared.finish(artifacts)
+        /** Prepare stylesheet sizes and the matching JavaScript conversion from the same graph projection. */
+        prepareBuild() {
+            return finalizeOutput.build(projectStyles())
         },
 
         /** Publishes valid native CSS before patch factories; native CSS errors log and retain the last valid styles. */
-        async finalizeUpdate<Artifact extends JavaScriptArtifact>(
+        async finalizeUpdate<Artifact extends JavaScriptArtifact & { importsChanged?: boolean }>(
             artifacts: readonly Artifact[],
             writeStylesheet: (fileName: string, source: string) => Promise<void>
         ): Promise<readonly Artifact[]> {
@@ -314,19 +322,30 @@ export function createMiniStyleService(contract: Pick<MiniContract, 'styles'>, p
                 code: neutralizeViteCssPayload(artifact.code),
                 filename: artifact.filename
             }))
-            // Step 1: convert the current graph, retaining valid styles on CSS errors rather than dropping patch sequences.
-            const prepared = await finalizeOutput.update(
-                projectMiniStyles(resolvedEntries, styleByModuleId, graphContext, policy.cssCodeSplit)
-            )
+            // Keep the invalidation pending until all affected native stylesheets have been published.
+            if (artifacts.some((artifact) => artifact.importsChanged)) {
+                revision++
+            }
+            const current = revision
+            if (current === publishedRevision) {
+                return artifacts.map((artifact, index) => ({
+                    ...artifact,
+                    code: finalizeOutput.transform(javaScript[index]!)
+                }))
+            }
+            const prepared = await finalizeOutput.update(projectStyles())
             const output = prepared.finish(javaScript)
-            // Step 2: publish every changed file before JavaScript; keep successful writes durable across a later failure.
+            // Each successful write survives later failures, even when the full revision must be retried.
             for (const { fileName, source } of output.stylesheets) {
                 if (publishedStylesheets.get(fileName) !== source) {
                     await writeStylesheet(fileName, source)
                     publishedStylesheets.set(fileName, source)
                 }
             }
-            // Step 3: preserve patch metadata and replace only code after every stylesheet write succeeds.
+            // Retain last-good bytes on conversion failure, and retry that projection on the next save.
+            if (prepared.complete) {
+                publishedRevision = current
+            }
             return artifacts.map((artifact, index) => ({ ...artifact, code: output.javaScript[index]! }))
         },
 
@@ -395,9 +414,14 @@ function createFinalizeOutput(styles: MiniContract['styles'], minify: BuildOptio
             // Stage the complete transaction before exposing any converted files or updating the shared snapshot.
             const nextStylesheets = new Map<string, ConvertedStylesheet>()
             const stylesheets: { fileName: string; source: string }[] = []
+            // Failed conversions keep the projection eligible for a retry even when its inputs stay unchanged.
+            let complete = true
             for (const input of inputs) {
                 const cached = previousOutput?.stylesheets.get(input.fileName)
                 const converted = cached?.css === input.css ? cached : await convert(input, cached)
+                if (converted?.css !== input.css) {
+                    complete = false
+                }
                 if (converted) {
                     nextStylesheets.set(input.fileName, converted)
                     stylesheets.push({ fileName: input.fileName, source: converted.source })
@@ -405,6 +429,7 @@ function createFinalizeOutput(styles: MiniContract['styles'], minify: BuildOptio
             }
 
             return {
+                complete,
                 getPageStyleBytes(styleName: string): number {
                     return Buffer.byteLength(nextStylesheets.get(styleName)!.source)
                 },
@@ -425,7 +450,10 @@ function createFinalizeOutput(styles: MiniContract['styles'], minify: BuildOptio
 
     return {
         build: createFinalizer(convertStylesheet),
-        update: createFinalizer(convertUpdatedStylesheet)
+        update: createFinalizer(convertUpdatedStylesheet),
+        transform(artifact: JavaScriptArtifact) {
+            return miniTransformer.transformJavaScript({ classSet: previousOutput!.classSet, ...artifact })
+        }
     }
 }
 

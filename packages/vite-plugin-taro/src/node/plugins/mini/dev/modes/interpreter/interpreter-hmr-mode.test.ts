@@ -2,15 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { interpreterServerEvent } from '../../../../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
 import { miniAppShellId, miniPageShellId } from '../../../module/module.ts'
-import type { PatchPublication, PatchUpdate } from '../../hmr-protocol.ts'
+import type { SourcePatch } from '../../hmr-protocol.ts'
 import { createInterpreterHmrMode } from './interpreter-hmr-mode.ts'
 
 const runtimeFile = '/runtime/interpreter-runtime.ts'
 
-const patch: PatchUpdate = {
-    type: 'Patch',
+const patch: SourcePatch = {
     code: '__rolldown_runtime__.registerFactory("feature", factory)',
-    filename: 'feature.js',
     changedIds: ['feature'],
     seq: 1
 }
@@ -29,16 +27,14 @@ test('initializes only the App entry and installs no Page transform', () => {
     assert.equal(mode.runtimeFile, runtimeFile)
 })
 
-test('describes publication events without owning their transport', () => {
+test('sends source on the interpreter socket event', async (context) => {
     const mode = createInterpreterHmrMode(runtimeFile)
-    const publication: PatchPublication = { buildId: 'build', patches: [patch] }
-    const publish = mode.publish
-
-    assert.equal('reset' in mode, false)
-    assert.ok(publish)
-    assert.deepEqual(publish(publication), {
-        kind: 'event',
-        event: interpreterServerEvent,
-        data: { kind: 'patches', buildId: 'build', patches: [patch] }
-    })
+    assert.ok(mode.publish)
+    const batch = { buildId: 'build', patches: [patch] }
+    const send = context.mock.fn()
+    await mode.publish(batch, { write: () => assert.fail(), send })
+    assert.deepEqual(
+        send.mock.calls.map((call) => call.arguments),
+        [[interpreterServerEvent, batch]]
+    )
 })

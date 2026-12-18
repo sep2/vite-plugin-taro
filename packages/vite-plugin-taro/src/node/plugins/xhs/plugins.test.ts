@@ -70,7 +70,7 @@ for (const isProduction of [false, true]) {
         const contract = createXhsMiniContract(options)
         const output = createXhsSkeleton(
             {
-                bundle: {},
+                componentExports: [],
                 pages: contract.options.pages.map(resolvePage),
                 subpackages: [{ root: 'sub/p_example', pages: [] }],
                 nativeComponents: [
@@ -145,7 +145,7 @@ for (const [description, projectPrivateConfigJson, expected] of [
         const contract = createXhsMiniContract({ ...options, projectPrivateConfigJson })
         const output = createXhsSkeleton(
             {
-                bundle: {},
+                componentExports: [],
                 pages: contract.options.pages.map(resolvePage),
                 subpackages: [],
                 nativeComponents: [],

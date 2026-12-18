@@ -1,4 +1,5 @@
 import type { Rolldown } from 'vite'
+import { normalizeModuleId } from '../../../utils/modules.ts'
 import type { ResolvedPage } from '../../page/resolve-page.ts'
 import type { MiniContract, MiniSubpackage } from '../mini-contract.ts'
 import { createNativeComponentOutput } from '../native/create-native-component-output.ts'
@@ -33,8 +34,8 @@ export async function createOutputFiles({
         },
         ...contract.output.generateProjectSkeleton(
             {
-                pages: pages,
-                bundle: bundle,
+                pages,
+                componentExports: renderedComponentExports(bundle, contract.taro.componentsReactPath),
                 subpackages,
                 nativeComponents: nativeOutput.registrations,
                 isProduction: isProduction
@@ -43,4 +44,21 @@ export async function createOutputFiles({
         ),
         ...nativeOutput.files
     ]
+}
+
+/** Chunk output includes only the Taro exports that survived tree shaking. */
+function renderedComponentExports(bundle: Rolldown.OutputBundle, componentsPath: string): readonly string[] {
+    const target = normalizeModuleId(componentsPath)
+    for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk') {
+            continue
+        }
+        const modules = output.modules
+        for (const id of Object.keys(modules)) {
+            if (normalizeModuleId(id) === target) {
+                return modules[id].renderedExports
+            }
+        }
+    }
+    return []
 }

@@ -1,8 +1,11 @@
+import { prepareColdImports, testColdImports } from './cold-imports.ts'
 import { type DevToolsCase, runDevToolsCase } from './devtools-cases.ts'
 import { withDevToolsHarness } from './devtools-harness.ts'
 
 const requestedCase = process.argv[2] ?? 'all'
-if (requestedCase === 'setup') {
+if (requestedCase === 'cold-imports') {
+    await withDevToolsHarness(requestedCase, testColdImports, prepareColdImports)
+} else if (requestedCase === 'setup') {
     await withDevToolsHarness('setup', async () => {})
 } else {
     if (!isDevToolsCase(requestedCase)) {

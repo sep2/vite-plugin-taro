@@ -270,28 +270,18 @@ test('template data preserves its seed and routing until the App provides mount'
     }
 })
 
-test('mounts the current Page export instead of the cold native capsule baseline in development', async () => {
+test('constructs a Page from the resolved component', async () => {
+    // Capture the component handed to the native renderer.
     const calls: Call[] = []
-    function BaselinePage() {
-        return null
-    }
     function LatestPage() {
         return null
     }
     const config = {}
     const harness = {
-        PageComponent: BaselinePage,
+        PageComponent: LatestPage,
         Current: { app: { mount: recordCall(calls, 'mount', undefined) } },
         document: { getElementById: () => null },
-        createPageConfig: recordCall(calls, 'createPageConfig', config),
-        hot: { accept: recordCall(calls, 'accept', undefined) },
-        runtime: {
-            resolvePageComponent: (id: string, baseline: unknown) => {
-                assert.equal(id, 'src/pages/home/index.tsx')
-                assert.strictEqual(baseline, BaselinePage)
-                return LatestPage
-            }
-        }
+        createPageConfig: recordCall(calls, 'createPageConfig', config)
     }
     const code = await bundleRuntimeEntry({
         entry: 'mini/capsule/page.ts',
@@ -306,17 +296,15 @@ test('mounts the current Page export instead of the cold native capsule baseline
         },
         defines: {
             __VPT_PAGE_OPTIONS__: JSON.stringify({ path: 'pages/home/index' })
-        },
-        servePageModuleId: 'src/pages/home/index.tsx'
+        }
     })
     const context = createExecutionContext(harness)
-    context.globalThis.__rolldown_runtime__ = harness.runtime
     const exports = executeRuntimeEntry(code, context)
     assert.strictEqual(exports.default, config)
     assert.strictEqual(calls[0]?.args[0], LatestPage)
     assert.deepEqual(
         calls.map(({ name }) => name),
-        ['createPageConfig', 'accept']
+        ['createPageConfig']
     )
     assert.ok(exports.default && typeof exports.default === 'object')
     assert.equal(Object.hasOwn(exports, 'prerenderToData'), false)

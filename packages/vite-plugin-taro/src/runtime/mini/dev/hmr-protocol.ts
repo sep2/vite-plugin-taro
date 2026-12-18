@@ -9,6 +9,12 @@ export type HmrInfo = Readonly<{
     endpoint: string
 }>
 
+/** A batch carries the contiguous unacknowledged suffix of one build. */
+export type RuntimePatch = Readonly<{ seq: number; changedIds: readonly string[] }>
+export type PatchBatch<Patch extends RuntimePatch> = Readonly<{ buildId: string; patches: readonly Patch[] }>
+export type SourcePatch = RuntimePatch & { readonly code: string }
+export type SourceBatch = PatchBatch<SourcePatch>
+
 export type RuntimeReport =
     | Readonly<{ kind: 'startup'; buildId: string }>
     | Readonly<{ kind: 'applied'; buildId: string; seq: number }>

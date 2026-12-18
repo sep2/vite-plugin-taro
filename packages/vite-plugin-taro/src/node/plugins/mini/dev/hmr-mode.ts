@@ -1,35 +1,22 @@
 import type { Plugin, Rolldown } from 'vite'
 import type { MiniHmrOptions, RuntimeContract } from '../mini-contract.ts'
-import type { PatchPublication } from './hmr-protocol.ts'
+import type { SourceBatch } from './hmr-protocol.ts'
 import { createDevtoolsHmrMode } from './modes/devtools/devtools-hmr-mode.ts'
 import { createInterpreterHmrMode } from './modes/interpreter/interpreter-hmr-mode.ts'
 import { createRebuildHmrMode } from './modes/rebuild/rebuild-hmr-mode.ts'
 
-/** One mode-selected effect executed by the development host. */
-export type MiniHmrAction =
-    | Readonly<{
-          kind: 'event'
-          event: string
-          data: unknown
-      }>
-    | Readonly<{
-          kind: 'write'
-          fileName: string
-          source: string
-      }>
+/** Both transports use the host's existing file writer and Vite socket. */
+type PatchOutput = {
+    write(fileName: string, source: string): Promise<void>
+    send(event: string, batch: SourceBatch): void
+}
 
-/**
- * The behavior that differs between Mini Program development update implementations.
- *
- * Every mode selects one runtime, plugin set, entry banner, Rolldown rebuild policy, and declarative patch effects. Rebuild mode
- * uses `always` and returns no patch effects.
- */
 export type MiniHmrMode = Readonly<{
-    rebuildStrategy: 'always' | 'on-failure'
+    rebuildStrategy: 'always' | 'never'
     runtimeFile: string
     plugins: readonly Plugin[]
-    reset?: () => MiniHmrAction
-    publish?: (publication: PatchPublication) => MiniHmrAction
+    initialFile?: Readonly<{ fileName: string; source: string }>
+    publish?: (batch: SourceBatch, output: PatchOutput) => void | Promise<void>
     entryBanner: (chunk: Readonly<Pick<Rolldown.RenderedChunk, 'facadeModuleId' | 'fileName'>>) => string
 }>
 

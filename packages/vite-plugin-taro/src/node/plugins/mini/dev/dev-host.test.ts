@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
@@ -8,11 +8,12 @@ import type { DevOptions } from 'rolldown/experimental'
 import { createLogger, createServer } from 'vite'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
+import { createWxMiniContract } from '../../wx/plugins.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import { hmrEndpointPath } from './hmr-protocol.ts'
-import type { BundledDev } from './mini-dev-options.ts'
+import { requireBundledDev } from './mini-dev-options.ts'
 import { createDevtoolsHmrMode } from './modes/devtools/devtools-hmr-mode.ts'
 
 type DevHooks = Readonly<{
@@ -21,7 +22,11 @@ type DevHooks = Readonly<{
 
 type CreateMiniDevHost = typeof import('./dev-host.ts')['createMiniDevHost']
 
-type SyntheticDev = (_input: unknown, _output: unknown, devOptions: DevOptions) => unknown
+type SyntheticDev = (
+    input: { plugins: [{ renderStart(): void }, ...unknown[]] },
+    output: unknown,
+    devOptions: DevOptions
+) => unknown
 
 const devHostHarnessKey = '__vptDevHostTestHarness__'
 
@@ -61,26 +66,6 @@ async function importDevHost(dev: SyntheticDev): Promise<CreateMiniDevHost> {
     }
 }
 
-function isBundledDev(value: unknown): value is BundledDev {
-    return (
-        value !== null &&
-        typeof value === 'object' &&
-        'getRolldownOptions' in value &&
-        typeof value.getRolldownOptions === 'function' &&
-        'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
-    )
-}
-
-function requireBundledDev(value: unknown): BundledDev {
-    if (!isBundledDev(value)) {
-        throw new Error('Expected bundled development adapter')
-    }
-    return value
-}
-
 async function waitForFile(fileName: string): Promise<string> {
     for (let attempt = 0; attempt < 200; attempt++) {
         try {
@@ -105,14 +90,13 @@ async function waitForFileChange(fileName: string, previousSource: string): Prom
 test('reduces synthetic engine update variants and unknown host failures without changing host internals', {
     timeout: 10_000
 }, async (context) => {
-    // These mutable cells expose the callbacks and current synthetic engine state owned by the redirected DevEngine substitute.
+    // The synthetic engine exposes the callbacks installed by the host.
     let hooks: DevHooks | undefined
-    let triggerFullBuild: (() => void) | undefined
-    const deliveredFiles: string[] = []
-    const dev = (_input: unknown, _output: unknown, devOptions: DevOptions) => {
+    const dev: SyntheticDev = ({ plugins: [factories] }, _output, devOptions) => {
         const onHmrUpdates = devOptions.onHmrUpdates
         const onOutput = devOptions.onOutput
-        if (!onHmrUpdates || !onOutput) {
+        const assets = devOptions.onAdditionalAssets
+        if (!onHmrUpdates || !onOutput || !assets) {
             throw new Error('Expected WX development callbacks')
         }
         hooks = {
@@ -120,20 +104,20 @@ test('reduces synthetic engine update variants and unknown host failures without
                 Reflect.apply(onHmrUpdates, undefined, [result])
             }
         }
-        triggerFullBuild = () => Reflect.apply(onOutput, undefined, [{}])
+        // Each complete output starts with a fresh graph.
+        const render = () => {
+            factories.renderStart()
+            Reflect.apply(onOutput, undefined, [{ output: [] }])
+        }
         return {
             async run() {
-                Reflect.apply(onOutput, undefined, [{}])
+                await Reflect.apply(assets, undefined, [
+                    { output: [{ type: 'asset', fileName: 'assets/marker.svg', source: '<svg/>' }, { type: 'chunk' }] }
+                ])
+                render()
             },
             async ensureCurrentBuildFinish() {},
-            async registerClient() {},
-            async removeClient() {},
-            async notifyPayloadDelivered(fileName: string) {
-                deliveredFiles.push(fileName)
-            },
-            triggerFullBuild() {
-                triggerFullBuild?.()
-            },
+            triggerFullBuild: render,
             async close() {}
         }
     }
@@ -158,7 +142,8 @@ test('reduces synthetic engine update variants and unknown host failures without
     logger.info = (message) => {
         infos.push(message)
     }
-    const styles: Pick<MiniStyleService, 'finalizeUpdate'> = {
+    const styles: Pick<MiniStyleService, 'finalizeUpdate' | 'getStyleBytes'> = {
+        getStyleBytes: () => 0,
         async finalizeUpdate(artifacts, writeWxss) {
             if (styleFailure !== undefined) {
                 const failure = styleFailure
@@ -188,10 +173,19 @@ test('reduces synthetic engine update variants and unknown host failures without
     const originalAddress = httpServer.address
 
     try {
+        const wx = createWxMiniContract(contract.options)
         const host = await createMiniDevHost({
             server: server,
             contract: contract,
             styles: styles,
+            getProject: () => ({
+                contract: {
+                    ...wx,
+                    output: { ...wx.output, generateProjectSkeleton: () => [] }
+                },
+                pages: [],
+                getModuleInfo: () => null
+            }),
             hmrMode: createDevtoolsHmrMode(runtimeFile)
         })
         const bundledDev = requireBundledDev(server.environments.client.bundledDev)
@@ -199,11 +193,21 @@ test('reduces synthetic engine update variants and unknown host failures without
         // Initial output has an HTTP object without a bound address, so no build identity is exposed yet.
         await bundledDev.listen()
         assert.ok(hooks)
+        const marker = path.join(outDir, 'assets/marker.svg')
+        const base = path.join(outDir, 'hmr/base.js')
+        assert.equal(await readFile(marker, 'utf8'), '<svg/>')
+        const initialBase = await readFile(base, 'utf8')
+
+        // A complete output restores both additional assets and the factory archive from the compiler.
+        await unlink(marker)
+        await unlink(base)
 
         // The synthetic run emits a complete output on every listen. Await the host's drain before changing
         // address state: a fixed sleep can expire while asynchronous style writes are still in progress on CI.
         Reflect.set(server, 'httpServer', null)
         await bundledDev.listen()
+        assert.equal(await readFile(marker, 'utf8'), '<svg/>')
+        assert.equal(await readFile(base, 'utf8'), initialBase)
         Reflect.set(server, 'httpServer', httpServer)
         httpServer.address = () => 'named-pipe'
         await bundledDev.listen()
@@ -239,45 +243,27 @@ test('reduces synthetic engine update variants and unknown host failures without
         const activeBuildId = /"buildId":"([^"]+)"/.exec(stringAddressInfo)?.[1]
         assert.ok(activeBuildId)
 
-        // A diagnostic in this window signals its admission without relying on the debounce timer's wall-clock duration.
-        // Wait for it before sending FullReload so the stale/Noop-only batch reaches the empty-patch branch independently.
+        // A transient error and a no-op do not request a rebuild.
         hooks.onHmrUpdates(new Error('synthetic transient update failure'))
-        hooks.onHmrUpdates({
-            changedFiles: [],
-            updates: [
-                {
-                    clientId: 'stale-build',
-                    update: {
-                        type: 'Patch',
-                        code: 'stalePatch()',
-                        filename: 'stale.js',
-                        changedIds: ['stale'],
-                        seq: 1
-                    }
-                },
-                {
-                    clientId: activeBuildId,
-                    update: { type: 'Noop' }
-                }
-            ]
-        })
+        hooks.onHmrUpdates({ changedFiles: [], update: { type: 'Noop' } })
         await updateFailureLogged.promise
 
-        // A current non-patch update dominates the batch; even without a Rolldown reason, its type is logged.
+        // Concurrent full reload requests share one build; the update type supplies the default reason.
         httpServer.address = () => ({ address: '::1', family: 'IPv6', port: 43124 })
         const originalHttps = server.config.server.https
         Reflect.set(server.config.server, 'https', true)
+        hooks.onHmrUpdates({ changedFiles: [], update: { type: 'FullReload' } })
+        hooks.onHmrUpdates({ changedFiles: [], update: { type: 'FullReload' } })
+        // A change queued for the outgoing build must not publish against its compiler.
         hooks.onHmrUpdates({
             changedFiles: [],
-            updates: [
-                {
-                    clientId: activeBuildId,
-                    update: { type: 'FullReload' }
-                }
-            ]
+            update: { type: 'Changed', gen: 1, staleIds: ['outgoing'], changedIds: ['outgoing'] }
         })
         const nextInfo = await waitForFileChange(path.join(outDir, hmrInfoFileName), stringAddressInfo)
-        assert.match(infos.join('\n'), /wx full rebuild required: Rolldown FullReload update/)
+        assert.equal(
+            infos.filter((message) => message.includes('wx full rebuild required: Rolldown FullReload update')).length,
+            1
+        )
         const nextBuildId = /"buildId":"([^"]+)"/.exec(nextInfo)?.[1]
         assert.ok(nextBuildId)
         assert.notEqual(nextBuildId, activeBuildId)
@@ -286,23 +272,11 @@ test('reduces synthetic engine update variants and unknown host failures without
         styleFailure = Object.freeze({ kind: 'unknown-style-failure' })
         hooks.onHmrUpdates({
             changedFiles: [],
-            updates: [
-                {
-                    clientId: nextBuildId,
-                    update: {
-                        type: 'Patch',
-                        code: 'freshPatch()',
-                        filename: 'fresh.js',
-                        changedIds: ['fresh'],
-                        seq: 1
-                    }
-                }
-            ]
+            update: { type: 'Changed', gen: 1, staleIds: ['fresh'], changedIds: ['fresh'] }
         })
-        // Closing flushes the pending HMR window and drains its publication, including the injected failure.
+        // Closing waits for the admitted publication, including the injected failure.
         await host.close()
         assert.match(errors.join('\n'), /wx HMR publish failed with unknown error/)
-        assert.deepEqual(deliveredFiles, [])
     } finally {
         httpServer.address = originalAddress
         await server.close()

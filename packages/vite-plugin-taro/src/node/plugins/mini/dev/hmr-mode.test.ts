@@ -14,9 +14,9 @@ test('defaults to DevTools and resolves every public update mode', () => {
     const interpreterMode = createMiniHmrMode({ mode: 'interpreter' }, runtime)
     const rebuildMode = createMiniHmrMode({ mode: 'rebuild' }, runtime)
 
-    assert.equal(defaultMode.rebuildStrategy, 'on-failure')
-    assert.equal(devtoolsMode.rebuildStrategy, 'on-failure')
-    assert.equal(interpreterMode.rebuildStrategy, 'on-failure')
+    assert.equal(defaultMode.rebuildStrategy, 'never')
+    assert.equal(devtoolsMode.rebuildStrategy, 'never')
+    assert.equal(interpreterMode.rebuildStrategy, 'never')
     assert.equal(rebuildMode.rebuildStrategy, 'always')
     assert.match(defaultMode.runtimeFile, /devtools-runtime\.(?:ts|js)$/)
     assert.match(devtoolsMode.runtimeFile, /devtools-runtime\.(?:ts|js)$/)

@@ -22,7 +22,16 @@ export function createNativeDevRuntime(outDir: string, info: HmrInfo) {
         close() {}
     }
     const context = createContext(
-        { console, queueMicrotask, wx: { connectSocket: () => socket } },
+        {
+            console,
+            queueMicrotask,
+            setTimeout,
+            clearTimeout,
+            App() {},
+            Page() {},
+            getCurrentPages: () => [],
+            wx: { connectSocket: () => socket }
+        },
         { codeGeneration: { strings: false, wasm: false } }
     )
     // Native require caches physical modules; SystemJS independently owns their registration namespaces.
@@ -60,13 +69,15 @@ export function createNativeDevRuntime(outDir: string, info: HmrInfo) {
     }
 
     // Bootstrap loads the generated native dependency graph, including the HMR runtime.
+    run('globalThis.global=globalThis')
     load('common/bootstrap.js')
     run(`globalThis.__rolldown_runtime__.initialize(${JSON.stringify(info)})`)
 
     return {
         run,
+        load,
         reports,
-        applyPatches(source: string): void {
+        applyPatch(source: string): void {
             // DevTools re-evaluates the physical patch module while the App's runtime and native chunk cache survive.
             const module: { exports: unknown } = { exports: {} }
             evaluate(source, 'hmr/patches.js', module)

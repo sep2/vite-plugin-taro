@@ -25,8 +25,10 @@ import type { PackageLocation } from '../placer/placement.ts'
 export function createTransportOutput({
     bundle,
     subpackages,
+    factoryMode,
     getPackageLocation
 }: {
+    factoryMode?: boolean
     bundle: Rolldown.OutputBundle
     subpackages: readonly MiniSubpackage[]
     getPackageLocation(chunk: Rolldown.OutputChunk): PackageLocation
@@ -77,7 +79,9 @@ export function createTransportOutput({
         mainCases.push(`${label}${registration};`)
     }
 
-    const loaders = Array.from(pageCases, ([root, cases]) => renderPageLoader(root, cases, bootstrapFileName))
+    const loaders = Array.from(pageCases, ([root, cases]) =>
+        renderPageLoader(root, cases, bootstrapFileName, factoryMode)
+    )
     return [renderMainTransport(mainCases), ...loaders] as const
 }
 
@@ -111,17 +115,25 @@ function renderMainTransport(cases: readonly string[]) {
 }
 
 /** Emits the synchronous reader shared by the Page shells in one subpackage. */
-function renderPageLoader(root: string, cases: readonly string[], bootstrapFileName: string | undefined) {
+function renderPageLoader(
+    root: string,
+    cases: readonly string[],
+    bootstrapFileName: string | undefined,
+    factoryMode: boolean | undefined
+) {
     if (!bootstrapFileName) {
         throw new Error('Page loaders require the shared Mini Program bootstrap entry')
     }
     const fileName = pageLoaderFileName(root)
+    const install = factoryMode
+        ? `require("./vpt-factories.js")(require(${quotedPath(fileName, 'common/vpt-global.js')}).vptGlobal.__rolldown_runtime__);`
+        : ''
     // The inherited registry owns all module records. Only synchronous instantiation is package-local;
     // declaration-context import() must keep the shared loader as its receiver even after the Page returns.
     return {
         type: 'asset',
         fileName,
-        source: `"use strict";var system=require(${quotedPath(fileName, bootstrapFileName)}).System,loader=Object.create(system);loader.import=system.import.bind(system);loader.instantiate=function(m){switch(m){${cases.join('')}default:return system.instantiate(m)}};exports.System=loader;`
+        source: `"use strict";var system=require(${quotedPath(fileName, bootstrapFileName)}).System,loader=Object.create(system);${install}loader.import=system.import.bind(system);loader.instantiate=function(m){switch(m){${cases.join('')}default:return system.instantiate(m)}};exports.System=loader;`
     } satisfies Rolldown.EmittedAsset
 }
 

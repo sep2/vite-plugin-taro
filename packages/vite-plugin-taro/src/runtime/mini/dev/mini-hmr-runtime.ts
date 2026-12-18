@@ -7,11 +7,12 @@
  * and ACK form one application transaction; it has no file-delivery or interpreter policy of its own.
  */
 
-import type { ElementType } from 'react'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import {
     type HmrInfo,
+    type PatchBatch,
     type RuntimeControlMessage,
+    type RuntimePatch,
     type RuntimeReport,
     runtimeControlEvent,
     runtimeReportEvent
@@ -22,20 +23,9 @@ import { polyfillQueueMicrotask } from './polyfill/polyfill-queue-microtask.ts'
 type HmrSession = {
     /** Rejects delayed patch delivery and identifies reports after a newer full build exists. */
     readonly buildId: string
-    /**
-     * Highest contiguous application sequence whose installation, graph propagation, and accept callbacks all succeeded.
-     * Host-filtered native asset updates consume no sequence. Replayed mode deliveries read this watermark; it advances only
-     * after an atomic batch succeeds and resets only when DevTools reloads the App.
-     */
+    // Commit only after the synchronous acceptance callbacks succeed.
     appliedSeq: number
 }
-
-/** Mode-independent patch metadata consumed by the shared sequence and graph reducer. */
-export type RuntimePatch = Readonly<{
-    seq: number
-    /** Stable ids of the changed modules; synchronous application walks the graph from these roots. */
-    changedIds: readonly string[]
-}>
 
 type RuntimeReportData =
     | Readonly<{ kind: 'startup' }>
@@ -161,9 +151,7 @@ export class MiniHmrRuntime extends DevRuntime {
     private readonly connectSocket: ConnectMiniSocket
 
     constructor(connectSocket: ConnectMiniSocket) {
-        // The base has no messenger: the engine tracks per-client shipped payloads instead
-        // of executed module ids, so the Mini Program host registers the client session itself.
-        super('')
+        super()
 
         // Generated React Refresh boundaries need this host primitive before any application factory runs.
         // Installing it in the shared development runtime covers every Mini target and mode without production overhead.
@@ -183,7 +171,7 @@ export class MiniHmrRuntime extends DevRuntime {
         return new MiniHotContext(moduleId, this.moduleHotContexts, this.moduleDisposeCallbacks)
     }
 
-    /** Native listener cleanup runs before the old exports are evicted, including cold-capsule replacement. */
+    /** Native listener cleanup runs before the old exports are evicted, including dependencies below a Refresh boundary. */
     override removeModuleCache(moduleId: string): void {
         this.disposeModule(moduleId)
         super.removeModuleCache(moduleId)
@@ -197,19 +185,47 @@ export class MiniHmrRuntime extends DevRuntime {
         }
     }
 
-    /** Resolves a cold Page against patches installed before its physical capsule first executed. */
-    resolvePageComponent(moduleId: string, baseline: ElementType): ElementType {
-        if (!this.hasFactory(moduleId)) {
-            return baseline
-        }
+    // Each package shares a single in-flight native require across all of its dynamic roots.
+    private readonly packages = new Map<string, () => Promise<void>>()
 
-        // An unopened native Page evaluates its original capsule after the patch has already been ACKed. That capsule
-        // registers baseline exports in Rolldown's cache, shadowing the installed patch factory. Only evict that exact
-        // baseline reference: an already-refreshed Page's current exports must not be re-executed on every render.
-        if (this.isExecuted(moduleId) && this.loadExports(moduleId).default === baseline) {
-            this.removeModuleCache(moduleId)
+    registerPackage(ids: readonly string[], load: () => Promise<(runtime: MiniHmrRuntime) => void>): void {
+        // A failed native download leaves the archive eligible for the next import.
+        let pending: Promise<void> | undefined
+        const prepare = () => {
+            pending ??= load()
+                .then((install) => install(this))
+                .catch((error: unknown) => {
+                    pending = undefined
+                    throw error
+                })
+            return pending
         }
-        return this.initModule(moduleId).default
+        for (const id of ids) {
+            this.packages.set(id, prepare)
+        }
+    }
+
+    /** Rolldown calls this only when a dynamic target or one of its static dependencies is missing. */
+    override async pullPatch(updateIds: Set<string>, lazyIds?: Set<string>): Promise<number> {
+        const closure = new Set([...updateIds, ...(lazyIds ?? [])])
+        const loads = new Set<Promise<void>>()
+        for (const id of closure) {
+            if (this.isExecuted(id)) {
+                continue
+            }
+            if (!this.hasFactory(id)) {
+                const load = this.packages.get(id)
+                if (!load) {
+                    throw new Error(`Missing factory for ${id}`)
+                }
+                loads.add(load())
+            }
+            for (const dep of this.staticImports.get(id)?.edges ?? []) {
+                closure.add(dep)
+            }
+        }
+        await Promise.all(loads)
+        return loads.size
     }
 
     /** Computes accepting boundaries and every executed module that must be re-armed. */
@@ -302,7 +318,7 @@ export class MiniHmrRuntime extends DevRuntime {
 
     /**
      * Initializes exactly once each time DevTools loads the App. Repeated entry evaluation must not replace the identity or reset `appliedSeq`, because
-     * either change could acknowledge factories against another host client or replay already committed application generations.
+     * the new Page registration must observe the same build and committed sequence.
      */
     initialize(info: HmrInfo): void {
         if (this.session) {
@@ -362,118 +378,54 @@ export class MiniHmrRuntime extends DevRuntime {
         socket?.close({ code: 1000, reason: reason })
     }
 
-    /**
-     * Applies one mode-delivered cumulative payload through its mode-specific patch installer.
-     *
-     * Application is deliberately synchronous so every later message observes the committed module generation. The installer is
-     * the only mode seam; sequence validation and ACK reporting stay here so no mode can mistake delivery for application.
-     */
+    /** Install only the unseen suffix, then refresh the union of its changes once. */
     protected applyPatchPayload<Patch extends RuntimePatch>(
-        payload: Readonly<{ buildId: string; patches: readonly Patch[] }>,
-        installPatch: (patch: Patch) => void
+        { buildId, patches }: PatchBatch<Patch>,
+        install: (patch: Patch) => void
     ): void {
         const session = this.session
-        if (!session || payload.buildId !== session.buildId) {
+        if (!session || buildId !== session.buildId) {
             console.warn('[vpt] patches for a stale build')
             return
         }
-
         if (!this.socket) {
-            // Before OPEN the newly loaded App uses only the disk baseline. Startup requests a rebuild if patches were published;
-            // do not replay their factories early or queue them for later. Closed connections likewise cannot acknowledge updates.
             return
         }
-
-        if (session.appliedSeq === 0 && payload.patches.length > 0 && payload.patches[0].seq > 1) {
-            // Compile starts from the original bundle, but the physical file can be an ACK-pruned suffix. Do not install it or
-            // classify expected startup synchronization as patch corruption. OPEN reports startup automatically; if already
-            // connected, ask the host to rebuild the baseline now.
+        if (session.appliedSeq === 0 && patches[0].seq > 1) {
             this.sendReport({ kind: 'startup' })
             return
         }
 
-        const applied = this.applyPatchBatch(session, payload.patches, installPatch)
-        if (applied) {
-            // The host may publish later generations while synchronous application runs. Reporting only afterward makes this the
-            // application frontier: journal history is never pruned merely because a delivery became observable.
-            this.sendReport({ kind: 'applied', seq: session.appliedSeq })
-        }
-    }
-
-    /**
-     * Folds one cumulative mode delivery into a single logical HMR update.
-     *
-     * A delivery may contain several unacknowledged application patches and may be replayed by its mode—for DevTools, every
-     * affected live Page evaluates the same physical file. The runtime therefore ignores old sequences, rejects a missing one,
-     * and moves directly from the live module generation to the latest published one without intermediate renders.
-     *
-     * For an appliedSeq of 4:
-     *
-     * - [5, 6, 7] installs every patch, applies their unioned changedIds, commits appliedSeq 7, and reports 7;
-     * - a replay of [5, 6, 7] leaves the latest factories untouched;
-     * - [5, 7] fails at expected sequence 6, keeps appliedSeq 4, and requests a complete rebuild.
-     */
-    private applyPatchBatch<Patch extends RuntimePatch>(
-        session: HmrSession,
-        patches: readonly Patch[],
-        installPatch: (patch: Patch) => void
-    ): boolean {
-        // Keep the initial watermark immutable throughout the fold. Comparing replays against a moving watermark would allow
-        // a duplicate new sequence in the same payload to masquerade as an already-applied patch.
-        const previousSeq = session.appliedSeq
-
-        // Mutable only during this synchronous pass. `nextSeq` validates continuity while `changedIds` unions every incremental
-        // patch's roots for the one final graph traversal; neither value escapes into persistent runtime state.
-        let nextSeq = previousSeq + 1
+        // Keep the committed sequence fixed until every factory and acceptance callback succeeds.
+        let seq = session.appliedSeq
         const changedIds = new Set<string>()
-
         try {
             for (const patch of patches) {
-                // Replayed delivery prefixes must not let an old installation overwrite newer factories already stored in the
-                // Rolldown runtime.
-                if (patch.seq <= previousSeq) {
+                if (patch.seq <= session.appliedSeq) {
                     continue
                 }
-
-                // Every patch is incremental: if one delivery was missed, later patches cannot reconstruct modules changed only
-                // by that missing sequence. Rebuilding is safer than silently running a mixed module generation.
-                if (patch.seq !== nextSeq) {
-                    throw new Error(`missing patch sequence ${nextSeq}`)
+                if (patch.seq !== seq + 1) {
+                    throw new Error(`missing patch sequence ${seq + 1}`)
                 }
-
-                // Mode installation registers module graphs and factories without executing application modules. Running every
-                // installer first leaves the registry at the latest generation while avoiding intermediate renders.
-                installPatch(patch)
-
-                for (const changedId of patch.changedIds) {
-                    changedIds.add(changedId)
+                install(patch)
+                for (const id of patch.changedIds) {
+                    changedIds.add(id)
                 }
-
-                nextSeq++
+                seq = patch.seq
             }
-
-            // A payload containing only replayed sequences requires no graph work and must not alter the application watermark.
-            if (nextSeq === previousSeq + 1) {
-                return true
+            if (seq === session.appliedSeq) {
+                return
             }
-
-            // Apply once after every factory is registered. React Refresh arms a newly executed module's hot.accept callback
-            // in a microtask; applying consecutive patches separately would inspect that intermediate context too early and
-            // incorrectly bubble through the accepting capsule as though no HMR boundary existed.
             this.applyHmrUpdate(changedIds)
-
-            // Commit application only after graph propagation and boundary callbacks succeed. A failure leaves the old watermark
-            // intact and requests a full rebuild below, so a partially applied batch is never acknowledged as healthy.
-            session.appliedSeq = nextSeq - 1
-            return true
+            session.appliedSeq = seq
         } catch (error) {
-            // An installer may already have replaced some factories and the module registry has no inverse operation. Keep the
-            // old application watermark unacknowledged and request a complete build, the only coherent rollback boundary.
+            // A partial installation can only be recovered from a complete disk baseline.
             console.warn('[vpt] patch batch failed; apply stopped', error)
             this.sendReport({ kind: 'rebuild', reason: error instanceof Error ? error.message : String(error) })
             this.stopSocket('patch application stopped')
-            return false
+            return
         }
+        this.sendReport({ kind: 'applied', seq })
     }
 
     /** Sends one application-frontier or rebuild report through the shared Vite WebSocket. */

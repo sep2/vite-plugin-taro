@@ -5,7 +5,6 @@ import { registerHooks } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, type OutputChunk, type Plugin } from 'rolldown'
-import { injectDevPageComponent } from '../../node/plugins/mini/dev/inject-dev-page-component.ts'
 import { injectPageShellHmr } from '../../node/plugins/mini/dev/modes/devtools/devtools-hmr-mode.ts'
 
 export type Call = Readonly<{
@@ -42,13 +41,11 @@ export async function bundleRuntimeEntry({
     entry,
     mocks,
     defines,
-    servePageModuleId,
     nativePageHmr
 }: {
     entry: string
     mocks: Readonly<Record<string, string>>
     defines: Readonly<Record<string, string>>
-    servePageModuleId?: string
     nativePageHmr?: boolean
 }): Promise<{ code: string; execute: (...args: unknown[]) => void }> {
     const input = path.join(runtimeRoot, entry)
@@ -78,9 +75,6 @@ export async function bundleRuntimeEntry({
             if (id === input && nativePageHmr) {
                 return injectPageShellHmr(code)
             }
-            if (id === input && servePageModuleId) {
-                return injectDevPageComponent({ capsuleCode: code, componentId: servePageModuleId, capsuleId: id })
-            }
         }
     }
     const result = await build({
@@ -89,7 +83,7 @@ export async function bundleRuntimeEntry({
         transform: {
             // Standalone CJS entries have no HMR unless a test supplies it or exercises a serve capsule.
             define: {
-                'import.meta.hot': servePageModuleId ? 'globalThis.harness.hot' : 'undefined',
+                'import.meta.hot': 'undefined',
                 ...defines
             }
         },

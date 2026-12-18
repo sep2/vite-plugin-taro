@@ -77,7 +77,7 @@ for (const isProduction of [false, true]) {
         const { projectConfigFilename, projectPrivateConfigFilename } = contract.output
         const output = contract.output.generateProjectSkeleton(
             {
-                bundle: {},
+                componentExports: [],
                 pages: contract.options.pages.map(resolvePage),
                 subpackages: [{ root: 'sub/p_example', pages: [] }],
                 nativeComponents: [
@@ -155,7 +155,7 @@ for (const [description, projectPrivateConfigJson, expected] of [
         const contract = createTtMiniContract({ ...options, projectPrivateConfigJson })
         const output = contract.output.generateProjectSkeleton(
             {
-                bundle: {},
+                componentExports: [],
                 pages: contract.options.pages.map(resolvePage),
                 subpackages: [],
                 nativeComponents: [],

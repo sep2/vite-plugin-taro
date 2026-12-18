@@ -5,7 +5,7 @@ import { createMiniStyleEntries } from '../../../tests/create-mini-style-entries
 import { createMiniStyleService } from './create-mini-style-service.ts'
 
 for (const cssCodeSplit of [true, false]) {
-    test(`style service projects ${cssCodeSplit ? 'split' : 'combined'} output and publishes live graph changes`, async () => {
+    test(`style service projects ${cssCodeSplit ? 'split' : 'combined'} output and publishes live graph changes`, async (testContext) => {
         const entries = createMiniStyleEntries('app-entry', ['page-entry'], '.wxss')
         const originalEntries = structuredClone(entries)
         const service = createMiniStyleService(
@@ -38,7 +38,7 @@ for (const cssCodeSplit of [true, false]) {
         assert.deepEqual(entries, originalEntries)
 
         const artifacts = [{ code: 'export const marker = 1', filename: 'app.js', seq: 7 }]
-        const output = await service.finalizeBuild(artifacts, graph)
+        const output = (await service.prepareBuild()).finish(artifacts)
         assert.deepEqual(output.javaScript, [artifacts[0].code])
         assert.deepEqual(
             output.stylesheets.map(({ fileName }) => fileName),
@@ -61,11 +61,19 @@ for (const cssCodeSplit of [true, false]) {
         }
         assert.deepEqual(await service.finalizeUpdate(artifacts, publish), artifacts)
         assert.deepEqual(published, output.stylesheets)
+        for (const { fileName, source } of published) {
+            assert.equal(service.getStyleBytes(fileName), Buffer.byteLength(source))
+        }
+        assert.equal(service.getStyleBytes('missing.wxss'), 0)
+
+        // Rolldown reparses edited source with new arrays containing the same resolved imports.
+        const reads = testContext.mock.method(graph, 'getModuleInfo')
         await service.finalizeUpdate(artifacts, publish)
+        assert.equal(reads.mock.callCount(), 0)
         assert.equal(published.length, 2)
 
         modules.set('/page-entry.js', { importedIds: [], dynamicallyImportedIds: [] })
-        await service.finalizeUpdate(artifacts, publish)
+        await service.finalizeUpdate([{ ...artifacts[0], importsChanged: true }], publish)
         assert.equal(published.length, 3)
         assert.equal(published[2].fileName, cssCodeSplit ? 'pages/page-0/index.wxss' : 'assets/global.wxss')
         assert.doesNotMatch(published[2].source, /\.page-style/)

@@ -4,9 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { type Rolldown, resolveConfig } from 'vite'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
-import { pageMetadataKey } from '../../page/page-metadata-key.ts'
 import type { MiniContract, RuntimeContract } from '../mini-contract.ts'
-import { miniAppCapsuleId, pageComponentId } from '../module/module.ts'
+import { pageComponentId } from '../module/module.ts'
 import { resolveMiniPage } from '../resolve/resolve-mini-page.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
 import { createMiniDevelopmentPlugin, removeDevelopmentAppStyle } from './plugins.ts'
@@ -49,14 +48,14 @@ test('preserves physical outputs and composes the selected mode across developme
     const config = await resolveConfig(
         {
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
+            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract), [])
         },
         'serve'
     )
 
     assert.equal(config.build.emptyOutDir, false)
     assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-shell-hmr'))
-    assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
+    assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:factory-entries'))
 })
 
 test('composes rebuild mode without patch transforms', async () => {
@@ -70,13 +69,13 @@ test('composes rebuild mode without patch transforms', async () => {
     const config = await resolveConfig(
         {
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(rebuildContract, createMiniStylePlugin(rebuildContract))
+            plugins: createMiniDevelopmentPlugin(rebuildContract, createMiniStylePlugin(rebuildContract), [])
         },
         'serve'
     )
 
     assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-shell-hmr'))
-    assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
+    assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:factory-entries'))
 })
 
 test('does not inject Page HMR into a build run in development mode', async () => {
@@ -84,22 +83,22 @@ test('does not inject Page HMR into a build run in development mode', async () =
         {
             configFile: false,
             mode: 'development',
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
+            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract), [])
         },
         'build'
     )
-    assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
+    assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:factory-entries'))
 })
 
 test('reports a Page capsule whose component cannot be resolved', async () => {
     const config = await resolveConfig(
         {
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
+            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract), [])
         },
         'serve'
     )
-    const plugin = config.plugins.find((candidate) => candidate.name === 'vpt:mini-page-capsule-hmr')
+    const plugin = config.plugins.find((candidate) => candidate.name === 'vpt:factory-entries')
     assert.ok(plugin)
     const transform = plugin.transform
     assert.ok(transform && typeof transform === 'object')
@@ -117,11 +116,11 @@ test('reports a Page capsule whose component cannot be resolved', async () => {
             },
             ['host.createPage(PageComponent)', capsuleId]
         ),
-        /Failed to resolve Page component imported by/
+        /Failed to resolve PageComponent imported by/
     )
 })
 
-test('cleans the first written output using resolved App metadata and preserves host-owned page styles', async (context) => {
+test('cleans the first written output using resolved pages and preserves host-owned page styles', async (context) => {
     const root = createMemoryTestProject(context)
     const outDir = path.join(root, 'dist')
     const preserved = [
@@ -130,9 +129,7 @@ test('cleans the first written output using resolved App metadata and preserves 
         contract.output.projectPrivateConfigFilename,
         'app.native.css',
         'assets/global.native.css',
-        'pages/resolved/index.native.css',
-        'hmr/info.js',
-        'hmr/patches.js'
+        'pages/resolved/index.native.css'
     ]
     const obsolete = ['obsolete.js', 'pages/stale/index.css']
     for (const fileName of [...preserved, ...obsolete]) {
@@ -145,7 +142,11 @@ test('cleans the first written output using resolved App metadata and preserves 
         {
             root,
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract)),
+            plugins: createMiniDevelopmentPlugin(
+                { ...contract, options: { ...contract.options, hmr: { mode: 'rebuild' } } },
+                createMiniStylePlugin(contract),
+                [resolveMiniPage({ path: 'index', subpackage: 'pages/resolved' }, contract.styles.ext)]
+            ),
             build: { outDir: 'dist' }
         },
         'serve'
@@ -153,22 +154,7 @@ test('cleans the first written output using resolved App metadata and preserves 
     const plugin = config.plugins.find((candidate) => candidate.name === 'vpt:mini-dev')
     const writeBundle = plugin?.writeBundle
     assert.ok(writeBundle && typeof writeBundle === 'object')
-    const pages = Object.freeze([resolveMiniPage({ path: 'index', subpackage: 'pages/resolved' }, contract.styles.ext)])
-    const appId = path.join(root, 'compiler', 'app.ts')
-    // The test controls asynchronous resolution so cleanup must wait for the exact compiler graph identity.
-    const ready = Promise.withResolvers<void>()
-    const hookContext = {
-        environment: { config },
-        resolve: context.mock.fn(async (id: string) => {
-            assert.equal(id, miniAppCapsuleId)
-            await ready.promise
-            return { id: appId }
-        }),
-        getModuleInfo: context.mock.fn((id: string) => {
-            assert.equal(id, appId)
-            return { meta: { [pageMetadataKey]: pages } }
-        })
-    }
+    const hookContext = { environment: { config } }
     const bundle = {
         'emitted.txt': {
             type: 'asset',
@@ -176,13 +162,7 @@ test('cleans the first written output using resolved App metadata and preserves 
             source: 'emitted.txt'
         }
     } satisfies Record<string, Pick<Rolldown.OutputAsset, 'type' | 'fileName' | 'source'>>
-    const writing = Reflect.apply(writeBundle.handler, hookContext, [{}, bundle])
-    try {
-        assert.equal(existsSync(path.join(outDir, 'obsolete.js')), true)
-    } finally {
-        ready.resolve()
-        await writing
-    }
+    await Reflect.apply(writeBundle.handler, hookContext, [{}, bundle])
     for (const fileName of preserved) {
         assert.equal(readFileSync(path.join(outDir, fileName), 'utf8'), fileName)
     }
@@ -195,8 +175,6 @@ test('cleans the first written output using resolved App metadata and preserves 
     writeFileSync(laterFile, 'retained across recovery builds')
     await Reflect.apply(writeBundle.handler, hookContext, [{}, {}])
     assert.equal(existsSync(laterFile), true)
-    assert.equal(hookContext.resolve.mock.callCount(), 1)
-    assert.equal(hookContext.getModuleInfo.mock.callCount(), 1)
 })
 
 test('transfers the App style entry from complete output to the development host', () => {
