@@ -172,6 +172,9 @@ async function testStateRetention(name: string, profile: HmrEditProfile, harness
     assert.match(restoredMarkerSource, /hmrMarker = 'baseline'/)
     assert.match(restoredMarkerSource, /appOutletFirst = true/)
     await assertPageState(mirrorValue, harness)
+    // A stale native tree can still display retained values while its input events no longer reach React.
+    await setPageState(`${mirrorValue}-updated`, harness)
+    await assertPageState(`${mirrorValue}-updated`, harness)
     const stack = await harness.readPageStack()
     assert.equal(stack.length, 2)
     await assertCleanConsole(harness)
@@ -179,6 +182,8 @@ async function testStateRetention(name: string, profile: HmrEditProfile, harness
     await harness.navigate('navigateBack', undefined)
     await assertCurrentRoute('pages/index/index', harness)
     await assertPageState(primaryValue, harness)
+    await setPageState(`${primaryValue}-updated`, harness)
+    await assertPageState(`${primaryValue}-updated`, harness)
 }
 
 async function testRuntimeRebuild(harness: DevToolsHarness): Promise<void> {

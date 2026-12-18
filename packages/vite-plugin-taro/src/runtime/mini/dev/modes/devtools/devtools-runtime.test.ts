@@ -132,6 +132,55 @@ async function createTestHarness(): Promise<TestHarness> {
     return harness
 }
 
+test('WX DevTools keeps the mounted glass-easel receiver only for its owning VPT route and webview', async (context) => {
+    const route = 'pages/home/index'
+    const path = `${route}?$vptPage=AA`
+    const glassEasel = { groupUpdates() {} }
+    const receivers = [
+        { ...glassEasel, $taroPath: path },
+        { ...glassEasel, $taroPath: `${route}?native=1` },
+        { $taroPath: path },
+        glassEasel
+    ]
+    const update = context.mock.fn((_route: string, _webviewId: number) => {})
+    const engine = Object.freeze({
+        getPageByWebviewId: (id: number) => receivers[id] ?? null,
+        hotUpdatePage: update
+    })
+    // Model the App-local service slot: DevTools reads it after executing the Page's patch banner.
+    const service = { __appServiceEngine__: engine }
+    Reflect.set(globalThis, '__global', { WAServiceGlobal: service })
+    context.after(() => {
+        Reflect.deleteProperty(globalThis, '__global')
+    })
+
+    await importTestRuntime()
+    assert.equal(service.__appServiceEngine__, engine, 'rebuild mode only loads the runtime')
+    await createTestHarness()
+    const active = service.__appServiceEngine__
+    assert.equal(active.getPageByWebviewId(0), receivers[0])
+    active.hotUpdatePage(route, 0)
+    assert.equal(update.mock.callCount(), 0)
+
+    active.hotUpdatePage('pages/other/index', 0)
+    for (const id of [1, 2, 3, 4]) {
+        active.hotUpdatePage(route, id)
+    }
+    assert.deepEqual(
+        update.mock.calls.map((call) => call.arguments),
+        [
+            ['pages/other/index', 0],
+            [route, 1],
+            [route, 2],
+            [route, 3],
+            [route, 4]
+        ]
+    )
+    for (const call of update.mock.calls) {
+        assert.equal(call.this, engine)
+    }
+})
+
 test('Compile with a pruned patch suffix synchronizes without applying or sending before OPEN', async (context) => {
     const warn = context.mock.method(console, 'warn', () => {})
     const { runtime, reports, openSocket } = await createConnectingTestHarness()

@@ -305,15 +305,13 @@ vpt 不读取或序列化 React 内部的渲染树，不复制 Hook 状态，也
 
 ## `devtools` 如何保留微信页面
 
-WX 使用 glass-easel。开发者工具热更新会重新执行对象形式的 `Page(...)` 注册，但保留当前原生 Page 实例，不重新调用其数据工厂，也不重放 `onUnload`、`onLoad`、`onShow`。这与真正的页面卸载、重新进入不同。
+微信开发者工具把执行 Page 脚本和替换原生实例分成两步。第一步重新执行 Page 入口，读取 `hmr/patches.js` 并注册页面配置。React Refresh 在原有树上应用更新，Taro 仍持有挂载时的原生 Page。
 
-共享的 `injectPageHmr` 通过普通生命周期包装记录已挂载的原生 Page。再次注册时检查该实例的 `groupUpdates` 方法：glass-easel 提供此方法，exparser 不提供。检测到 glass-easel 后直接返回配置，不抑制生命周期，不复制 Page 或 CustomWrapper 快照，也不设置等待清理的重注册标记。React Refresh 继续更新原有 React 树，Taro 继续连接原来的原生页面。
+在基础库 3.18.2 中，开发者工具随后会调用 App Service 的私有方法 `hotUpdatePage(route, webviewId)` 替换 glass-easel 根节点。此时页面栈指向新实例，而屏幕仍显示原来的树，输入事件无法送达 React。
 
-不能在热更新时设置一个依赖后续 `onShow` 清除的标记：该回调没有发生时，标记会泄漏到之后的真实导航，误跳过真正的卸载和加载，令新页面继续显示旧快照却无法接收 React 更新。用定时器或微任务猜测清理时机同样不是 WX 的生命周期约定。
+微信 `devtools` 会话启动时，`retainWxPages` 在提供该方法的引擎上接管这一步。它按 `webviewId` 找到具体实例，通过 `groupUpdates` 确认 glass-easel，再用 `$taroPath` 中的路由和 `$vptPage` 标识确认该实例由 VPT 挂载。仅当两者都匹配时保留原生根节点，其余请求交给微信引擎处理。同一路由多次入栈时，每个实例独立判断。
 
-`prerender: true` 的 `Page({ data: () => ... })` 工厂仅在创建新原生实例时执行。热注册不会新建实例；真实导航仍执行工厂和普通 Taro 生命周期。VPT 的 `createVptPage` 仅在开启预渲染时把原始配置的 `data` 替换为工厂，通过闭包保留对象形式种子，不复制配置。原生壳不再调整数据形式，只把胶囊导出的配置交给 HMR helper 后调用 `Page(pageConfig)`。
-
-该判断基于每个已挂载 Page 的运行时能力，而不是 WX 目标、App 配置或 `componentFramework` 编译器选择，因此可区分同一 App 中使用不同框架的页面。尚未挂载或已经卸载的配置仍直接返回；没有该能力的页面保留既有的生命周期和原生快照交接实现。各平台使用同一个 HMR helper，不再传入平台专用的 Page 注册策略。
+共享的 `injectPageHmr` 对已挂载的 glass-easel 页面直接复用静态配置。热注册保留当前实例及其事件绑定；真实导航仍按正常顺序执行卸载、创建和加载，`prerender: true` 的数据工厂在创建新实例时运行。使用 exparser 的页面则通过生命周期和原生数据快照交接状态。
 
 ## 样式如何更新
 
