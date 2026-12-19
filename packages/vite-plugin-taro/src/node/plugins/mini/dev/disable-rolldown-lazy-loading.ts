@@ -1,7 +1,7 @@
 import { parseSync } from 'vite'
 
-/** Native factory archives supply lazy imports; remove the browser-only dynamic transport from the runtime bundle. */
-export function disableBrowserPatchImport(code: string, filename: string): string {
+/** The HMR runtime starts before SystemJS. Its browser-only lazy request must not create a dependency on that loader. */
+export function disableRolldownLazyLoading(code: string, filename: string): string {
     const { program } = parseSync(filename, code)
     const runtime = program.body
         .flatMap((statement) => (statement.type === 'VariableDeclaration' ? statement.declarations : []))
@@ -14,26 +14,27 @@ export function disableBrowserPatchImport(code: string, filename: string): strin
                 member.static ||
                 member.computed ||
                 member.key.type !== 'Identifier' ||
-                member.key.name !== 'importPatch'
+                member.key.name !== 'loadLazyChunk'
             ) {
                 continue
             }
+            // The installed runtime is JavaScript: a class method has a body and a template has a leading quasi.
             const statements = member.value.body!.body
             const statement = statements[0]
             const request = statement?.type === 'ReturnStatement' ? statement.argument : null
             if (
                 statements.length === 1 &&
                 request?.type === 'ImportExpression' &&
-                request.source.type === 'Identifier' &&
-                request.source.name === 'url'
+                request.source.type === 'TemplateLiteral' &&
+                request.source.quasis[0]!.value.raw.startsWith('/@vite/lazy?')
             ) {
                 return (
                     code.slice(0, request.start) +
-                    "Promise.reject(new Error('Missing Mini Program factory archive.'))" +
+                    "Promise.reject(new Error('Mini Program development uses an eager module graph.'))" +
                     code.slice(request.end)
                 )
             }
         }
     }
-    throw new Error(`Expected DevRuntime.importPatch() to import its URL in ${filename}`)
+    throw new Error(`Expected DevRuntime.loadLazyChunk() to return an import from /@vite/lazy in ${filename}`)
 }

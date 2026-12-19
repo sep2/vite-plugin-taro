@@ -5,9 +5,8 @@ import type { ViteDevServer } from 'vite'
 import { memoize } from '../../../utils/memoize.ts'
 import { createExactModuleIdFilter } from '../../../utils/modules.ts'
 import { build, rolldownRuntimePath, viteReporterPlugin } from '../../../utils/vite-rolldown.ts'
-import { relativePhysicalChunkReference } from '../module/chunk-path.ts'
-import { rolldownRuntimeId, vptGlobalOutputPath } from '../module/module.ts'
-import { disableBrowserPatchImport } from './disable-browser-patch-import.ts'
+import { vptGlobalOutputPath } from '../module/module.ts'
+import { disableRolldownLazyLoading } from './disable-rolldown-lazy-loading.ts'
 import type { MiniHmrMode } from './hmr-mode.ts'
 import { replaceViteTransformPlugin } from './replace-vite-transform-plugin.ts'
 
@@ -15,25 +14,7 @@ export type BundledDev = {
     _devEngine?: DevEngine
     getRolldownOptions(): Promise<RolldownOptions>
     listen(): Promise<void>
-}
-
-// Vite exposes the bundled environment publicly but keeps its engine and options hooks internal.
-function isBundledDev(value: unknown): value is BundledDev {
-    return (
-        typeof value === 'object' &&
-        value !== null &&
-        'getRolldownOptions' in value &&
-        typeof value.getRolldownOptions === 'function' &&
-        'listen' in value &&
-        typeof value.listen === 'function'
-    )
-}
-
-export function requireBundledDev(value: unknown): BundledDev {
-    if (!isBundledDev(value)) {
-        throw new Error('Vite did not create the Mini Program bundled-development environment.')
-    }
-    return value
+    triggerBundleRegenerationIfStale(): Promise<boolean>
 }
 
 /**
@@ -66,14 +47,6 @@ export function createMiniDevOptionsPlugin({ server, hmrMode }: { server: ViteDe
                 // DevTools additionally prepends Page delivery edges, while rebuild needs neither. Host-only metadata stays outside
                 // the application chunk graph and therefore cannot affect placement or generate transport chunks of its own.
                 banner: hmrMode.entryBanner,
-                // Native tools discover literal dependencies after minification. Install the base before any capsule executes.
-                footer: (chunk: Parameters<MiniHmrMode['entryBanner']>[0] & { moduleIds: string[] }) => {
-                    if (hmrMode.rebuildStrategy === 'always' || !chunk.moduleIds.includes(rolldownRuntimeId)) {
-                        return ''
-                    }
-                    const ref = (id: string) => JSON.stringify(relativePhysicalChunkReference(chunk.fileName, id))
-                    return `require(${ref('hmr/base.js')})(require(${ref(vptGlobalOutputPath)}).vptGlobal.__rolldown_runtime__);`
-                },
                 // Keep ESM until the shared Mini renderChunk pipeline classifies each final chunk and converts capsules to
                 // System.register data or native/amphibious entries to CommonJS. Choosing CommonJS here would erase that boundary.
                 format: 'es',
@@ -94,14 +67,15 @@ export function createMiniDevOptionsPlugin({ server, hmrMode }: { server: ViteDe
             rolldownOptions.experimental ??= {}
             const existingDevMode = rolldownOptions.experimental.devMode
             rolldownOptions.experimental.devMode = {
-                // Retain configured devMode fields while the Mini runtime and graph strategy below win.
+                // Retain configured devMode fields while the Mini runtime and eager graph settings below win.
                 ...(typeof existingDevMode === 'object' ? existingDevMode : {}),
                 // Bundle the selected adapter and pass the shared provider into its lexical globalThis wrapper at startup.
                 // This needs neither the application's virtual binding nor its HMR registry. Patch adapters initialize delivery
                 // and reports; rebuild omits delivery edges.
                 implement: await bundleRuntimeSource(hmrMode.runtimeFile),
-                // Factory roots enter the compiler only through renderPatch. Rebuild emits ordinary complete chunks.
-                lazy: hmrMode.rebuildStrategy === 'never'
+                // Produce a complete output graph on the initial build. Lazy per-request compilation cannot establish the closed
+                // App/Page graph, native companions, style sidecars, and build identity required before any patch is admitted.
+                lazy: false
             }
 
             /*
@@ -166,10 +140,10 @@ const bundleRuntimeSource = memoize(async function bundleRuntimeSource(runtimeFi
         resolve: { alias: { 'rolldown/experimental/runtime': rolldownRuntimePath } },
         plugins: [
             {
-                name: 'vpt:disable-browser-patch-import',
+                name: 'vpt:disable-rolldown-lazy-loading',
                 transform: {
                     filter: { id: createExactModuleIdFilter(rolldownRuntimePath) },
-                    handler: disableBrowserPatchImport
+                    handler: disableRolldownLazyLoading
                 }
             }
         ],

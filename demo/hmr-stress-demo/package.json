@@ -15,8 +15,6 @@
         "test-devtools": "node scripts/run-devtools-tests.ts all",
         "test-devtools:prerender": "cross-env VPT_HMR_PRERENDER=1 node scripts/run-devtools-tests.ts all",
         "test-interpreter": "cross-env VPT_HMR_MODE=interpreter node scripts/run-devtools-tests.ts all",
-        "test-devtools:cold-imports": "node scripts/run-devtools-tests.ts cold-imports",
-        "test-interpreter:cold-imports": "cross-env VPT_HMR_MODE=interpreter node scripts/run-devtools-tests.ts cold-imports",
         "test-devtools:burst": "node scripts/run-devtools-tests.ts burst",
         "test-devtools:inactive-page": "node scripts/run-devtools-tests.ts inactive-page",
         "test-devtools:rebuild": "node scripts/run-devtools-tests.ts rebuild",
@@ -37,6 +35,6 @@
         "@types/react": "^19.3.3",
         "cross-env": "^10.1.0",
         "typescript": "^7.0.2",
-        "vite": "8.4.4"
+        "vite": "8.4.2"
     }
 }

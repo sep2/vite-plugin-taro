@@ -2,22 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { miniAppShellId, miniPageShellId } from '../../../module/module.ts'
-import type { SourcePatch } from '../../hmr-protocol.ts'
+import type { PatchUpdate } from '../../hmr-protocol.ts'
 import {
     createDevtoolsHmrMode,
     devtoolsPatchesFileName,
     injectPageShellHmr,
-    renderDevtoolsPatches
+    renderDevtoolsPatches,
+    renderInitialDevtoolsPatches
 } from './devtools-hmr-mode.ts'
 
 const runtimeFile = '/runtime/devtools-runtime.ts'
 
-const patch: SourcePatch = {
+const patch: PatchUpdate = {
+    type: 'Patch',
     code: 'registerLatestFactory()',
+    filename: 'pages/index.js',
     changedIds: ['src/page.tsx'],
     seq: 1
 }
-const batch = { buildId: 'build', patches: [patch] }
 
 test('creates App and Page banners from chunk facades and output paths', () => {
     const mode = createDevtoolsHmrMode(runtimeFile)
@@ -91,9 +93,11 @@ test('rejects a native Page shell without the stable registration contract', () 
     assert.throws(() => injectPageShellHmr('export default pageConfig'), /must register pageConfig/)
 })
 
-test('exports an inert CommonJS batch in publication order', () => {
-    const source = renderDevtoolsPatches({ ...batch, patches: [patch, { ...patch, seq: 2 }] })
-    assert.match(source, /^module\.exports = \{buildId: "build", patches: \[\{seq: 1,[\s\S]+\{seq: 2,/)
+test('renders initial and cumulative patches as inert CommonJS data', () => {
+    assert.equal(renderInitialDevtoolsPatches(), 'module.exports = undefined;\n')
+
+    const source = renderDevtoolsPatches('build', [patch])
+    assert.match(source, /^module\.exports = \{buildId: "build", patches:/)
     assert.match(source, /registerLatestFactory\(\)/)
     assert.doesNotMatch(source, /^__rolldown_runtime__/)
 })
@@ -104,7 +108,7 @@ test('native patch wrappers capture the supplied runtime without looking up a ho
         // The patch body, including this spelling in text, is never rewritten.
         const marker = '__rolldown_runtime__';
     `
-    const source = renderDevtoolsPatches({ ...batch, patches: [{ ...patch, code }] })
+    const source = renderDevtoolsPatches('build', [{ ...patch, code }])
     assert.ok(source.includes(code))
     const module: { exports: unknown } = { exports: undefined }
     const context = { module }
@@ -133,15 +137,29 @@ test('native patch wrappers capture the supplied runtime without looking up a ho
     assert.strictEqual(closures[1](), runtimes[1])
 })
 
-test('writes the outstanding patches to the dependency read by every Page', async (context) => {
+test('rejects an empty cumulative patch range', () => {
+    assert.throws(() => renderDevtoolsPatches('build', []), /Cannot render an empty Mini Program patch range/)
+})
+
+test('describes reset and publication writes through the exact DevTools patch path', () => {
     const mode = createDevtoolsHmrMode(runtimeFile)
-    assert.ok(mode.publish)
+    const resetMode = mode.reset
+    const publishMode = mode.publish
+    assert.ok(resetMode)
+    assert.ok(publishMode)
+    const reset = resetMode()
+    const publication = publishMode({ buildId: 'build', patches: [patch] })
+
     assert.equal(devtoolsPatchesFileName, 'hmr/patches.js')
-    assert.deepEqual(mode.initialFile, { fileName: devtoolsPatchesFileName, source: 'module.exports = undefined;\n' })
-    const write = context.mock.fn(async () => {})
-    await mode.publish(batch, { write, send: () => assert.fail() })
-    assert.deepEqual(
-        write.mock.calls.map((call) => call.arguments),
-        [[devtoolsPatchesFileName, renderDevtoolsPatches(batch)]]
-    )
+    assert.deepEqual(reset, {
+        kind: 'write',
+        fileName: 'hmr/patches.js',
+        source: 'module.exports = undefined;\n'
+    })
+    assert.equal(publication.kind, 'write')
+    if (publication.kind !== 'write') {
+        assert.fail('DevTools publication must request a physical write')
+    }
+    assert.equal(publication.fileName, 'hmr/patches.js')
+    assert.match(publication.source, /registerLatestFactory\(\)/)
 })

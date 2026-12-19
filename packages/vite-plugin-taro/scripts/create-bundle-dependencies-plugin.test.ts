@@ -9,11 +9,16 @@ import { createBundleDependenciesPlugin } from './create-bundle-dependencies-plu
 
 const packageRoot = fileURLToPath(new URL('../', import.meta.url))
 
-function assertBundledDependencies(moduleIds: readonly string[]): void {
+function assertBundledDependencies(moduleIds: readonly string[], requiresRxjs: boolean): void {
     // Rolldown module IDs use native separators; all dependency checks below use forward slashes.
     const modules = moduleIds.map((id) => id.replaceAll('\\', '/'))
     assert.ok(modules.length > 0)
+    assert.ok(!modules.some((id) => id.includes('/rxjs/dist/cjs/')))
     assert.ok(!modules.some((id) => id.includes('/@weapp-tailwindcss/postcss-calc/')))
+    if (requiresRxjs) {
+        assert.ok(modules.some((id) => id.includes('/rxjs/dist/esm/')))
+        assert.ok(!modules.some((id) => id.includes('/internal/observable/dom/')))
+    }
 }
 
 for (const [platform, paths] of [
@@ -21,11 +26,22 @@ for (const [platform, paths] of [
     ['Windows', path.win32]
 ] as const) {
     test(`bundle dependency assertions recognize ${platform} module paths`, () => {
-        const id = paths.join('C:/workspace/node_modules', '@weapp-tailwindcss/postcss-calc/dist/index.js')
-        assert.throws(() => assertBundledDependencies([id]), { code: 'ERR_ASSERTION' })
+        const root = 'C:/workspace/node_modules'
+        const esmModule = paths.join(root, 'rxjs/dist/esm/index.js')
+        assertBundledDependencies([esmModule], true)
+        for (const dependency of [
+            'rxjs/dist/cjs/index.js',
+            '@weapp-tailwindcss/postcss-calc/dist/index.js',
+            'rxjs/dist/esm/internal/observable/dom/WebSocketSubject.js'
+        ]) {
+            assert.throws(() => assertBundledDependencies([esmModule, paths.join(root, dependency)], true), {
+                code: 'ERR_ASSERTION'
+            })
+        }
     })
 }
 
+/** stdin retains a real, isolated node:test run without materializing a bundle; cwd resolves external packages. */
 function runBundledTests(source: string): void {
     execFileSync(process.execPath, ['--input-type=module'], {
         cwd: packageRoot,
@@ -45,7 +61,7 @@ test('in-memory test execution propagates assertion failures', () => {
 
 // Execute the existing behavioral suites through the published bundle's dependency specialization,
 // not just native TS imports: disabled dependency stubs must never be reached at runtime.
-for (const suite of ['styles/create-mini-transformer', 'dev/host-actions']) {
+for (const suite of ['styles/create-mini-transformer', 'dev/create-hmr-results-stream', 'dev/host-actions']) {
     test(`bundled ${suite} preserves behavior without unused dependencies`, async () => {
         const packageJson = JSON.parse(await readFile(path.join(packageRoot, 'package.json'), 'utf8')) as {
             dependencies: Record<string, string>
@@ -62,12 +78,12 @@ for (const suite of ['styles/create-mini-transformer', 'dev/host-actions']) {
                 const packageName = id.startsWith('@') ? id.split('/').slice(0, 2).join('/') : id.split('/')[0]!
                 return id.startsWith('node:') || externalPackages.has(packageName)
             },
-            plugins: [createBundleDependenciesPlugin()],
+            plugins: [createBundleDependenciesPlugin(packageRoot)],
             output: { format: 'esm', codeSplitting: false, minify: true },
             write: false
         })
         const modules = result.output.flatMap((chunk) => (chunk.type === 'chunk' ? Object.keys(chunk.modules) : []))
-        assertBundledDependencies(modules)
+        assertBundledDependencies(modules, suite.startsWith('dev/'))
         assert.equal(result.output.length, 1)
         const chunk = result.output[0]
         assert.ok(chunk?.type === 'chunk')

@@ -42,24 +42,12 @@ test('serve registers configured pages before publishing startup output', { time
     await writeFile(path.join(root, 'src/home.tsx'), 'export default function Home() { return null; }')
     // Verify that server initialization captures pages before the App entry is loaded.
     let pageReads = 0
+    const completed = Promise.withResolvers<void>()
     const server = await createServer({
         root,
         configFile: false,
         logLevel: 'silent',
         plugins: [
-            {
-                name: 'test:native-entry-output',
-                generateBundle: {
-                    order: 'pre',
-                    handler(_, bundle) {
-                        // App and Page factory discovery must leave no dynamic entries for native output plugins.
-                        const dynamicEntries = Object.values(bundle).flatMap((file) =>
-                            file.type === 'chunk' && file.isDynamicEntry ? [file.fileName] : []
-                        )
-                        assert.deepEqual(dynamicEntries, [])
-                    }
-                }
-            },
             vpt({
                 target: 'wx',
                 app: 'src/app.tsx',
@@ -69,15 +57,26 @@ test('serve registers configured pages before publishing startup output', { time
                 },
                 appJson: {},
                 projectConfigJson: {}
-            })
+            }),
+            {
+                name: 'test:app-session-output',
+                generateBundle: {
+                    order: 'post',
+                    handler(_options, bundle) {
+                        const home = bundle['home.json']
+                        assert.ok(home?.type === 'asset')
+                        assert.equal(JSON.parse(String(home.source)).navigationBarTitleText, 'Home')
+                        completed.resolve()
+                    }
+                }
+            }
         ],
         server: { host: '127.0.0.1', port: 0 }
     })
     context.after(() => server.close())
     assert.equal(pageReads, 1)
     await server.listen()
-    const home = await readFile(path.join(root, 'dist', 'home.json'), 'utf8')
-    assert.equal(JSON.parse(home).navigationBarTitleText, 'Home')
+    await completed.promise
     assert.equal(pageReads, 1)
 })
 

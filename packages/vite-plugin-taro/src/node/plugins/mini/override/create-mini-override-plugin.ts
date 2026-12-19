@@ -1,4 +1,4 @@
-import type { Plugin, ResolvedConfig } from 'vite'
+import type { Plugin } from 'vite'
 import { isClientEnvironment } from '../../../utils/is-client-environment.ts'
 import type { MiniContract, MiniJsonObject } from '../mini-contract.ts'
 import { recursiveMerge } from '../skeleton/recursive-merge.ts'
@@ -13,29 +13,28 @@ export function createMiniOverridePlugin(contract: Pick<MiniContract, 'override'
         generateBundle: {
             order: 'post',
             handler(_, bundle) {
-                for (const override of contract.override) {
-                    const asset = bundle[override.name]
-                    if (asset?.type === 'asset') {
-                        applyMiniOverride(asset, override, this.environment.config)
+                for (const { name, content, apply } of contract.override) {
+                    if (!apply(this.environment.config)) {
+                        continue
                     }
+
+                    const asset = bundle[name]
+                    if (asset?.type !== 'asset') {
+                        continue
+                    }
+
+                    const source =
+                        typeof asset.source === 'string' ? asset.source : new TextDecoder().decode(asset.source)
+
+                    const config: MiniJsonObject = JSON.parse(source)
+
+                    // Mutate only this generation's asset; merging into a fresh record preserves contract content.
+                    Object.assign(
+                        asset,
+                        createJsonAsset(name, recursiveMerge({}, config, content), this.environment.config.isProduction)
+                    )
                 }
             }
         }
-    }
-}
-
-export function applyMiniOverride(
-    asset: { source: string | Uint8Array },
-    override: MiniContract['override'][number],
-    config: ResolvedConfig
-) {
-    if (override.apply(config)) {
-        const source = typeof asset.source === 'string' ? asset.source : new TextDecoder().decode(asset.source)
-        const json: MiniJsonObject = JSON.parse(source)
-        asset.source = createJsonAsset(
-            override.name,
-            recursiveMerge({}, json, override.content),
-            config.isProduction
-        ).source
     }
 }

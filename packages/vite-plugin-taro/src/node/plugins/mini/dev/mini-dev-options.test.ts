@@ -267,7 +267,7 @@ test('adapts physical wx development output without changing configured filename
     assert.ok(devMode && typeof devMode === 'object')
     assert.equal(devMode.host, '127.0.0.1')
     assert.equal(devMode.port, 4321)
-    assert.equal(devMode.lazy, true)
+    assert.equal(devMode.lazy, false)
     assertRuntimeWrapper(devMode.implement)
     assert.ok(typeof devMode.implement === 'string')
     assert.match(devMode.implement, /groupUpdates/, 'WX must detect the active framework on the native Page instance')
@@ -377,9 +377,6 @@ test('executes generated development code with a bundled runtime and no ambient 
         {
             exports,
             require(request: string) {
-                if (request === './hmr/base.js') {
-                    return (runtime: unknown) => assert.strictEqual(runtime, shared.__rolldown_runtime__)
-                }
                 assert.equal(request, './common/vpt-global.js')
                 return { vptGlobal: shared }
             }
@@ -390,9 +387,10 @@ test('executes generated development code with a bundled runtime and no ambient 
     )
     assert.equal(exports.answer, 42)
     const runtime = shared.__rolldown_runtime__
-    assert.ok(runtime && typeof runtime === 'object' && 'pullPatch' in runtime)
-    assert.ok(typeof runtime.pullPatch === 'function')
-    await assert.rejects(Reflect.apply(runtime.pullPatch, runtime, [new Set(['probe'])]), /Missing factory for probe/)
+    assert.ok(runtime && typeof runtime === 'object' && 'loadLazyChunk' in runtime)
+    const loadLazyChunk = runtime.loadLazyChunk
+    assert.ok(typeof loadLazyChunk === 'function')
+    await assert.rejects(Reflect.apply(loadLazyChunk, runtime, ['probe']), /development uses an eager module graph/)
 })
 
 test('minified development emits ES2018 syntax for colliding class names', async (context) => {
@@ -430,7 +428,7 @@ export const classNames = [new ReadableStream().constructor.name, new Other().co
                 }
             }
         ],
-        output: { ...output, format: 'cjs', exports: 'named', footer: undefined },
+        output: { ...output, format: 'cjs', exports: 'named' },
         write: false
     })
     const chunk = result.output[0]
@@ -495,7 +493,7 @@ export const nextValue = next.default({})
                 }
             }
         ],
-        output: { ...output, format: 'cjs', exports: 'named', footer: undefined },
+        output: { ...output, format: 'cjs', exports: 'named' },
         write: false
     })
     const chunk = result.output[0]
@@ -576,7 +574,7 @@ test('leaves naming unspecified when Vite has no configured output', async (cont
     assert.deepEqual(adapted.experimental?.devMode, {
         implement:
             typeof adapted.experimental?.devMode === 'object' ? adapted.experimental.devMode.implement : undefined,
-        lazy: true
+        lazy: false
     })
 })
 

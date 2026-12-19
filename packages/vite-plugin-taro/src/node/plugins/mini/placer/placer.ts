@@ -10,7 +10,7 @@ export type { Placement } from './placement.ts'
 
 // Both supported Mini Program hosts impose the same 2 MB main/subpackage ceiling. Reserving 100 KB for native-tool metadata
 // keeps graph placement deterministic across targets; this belongs to the shared package planner, not to a platform adapter.
-export const miniSubpackagePlanningBudget = 1_900_000
+const miniSubpackagePlanningBudget = 1_900_000
 
 type PlacementState =
     | { phase: 'idle' }

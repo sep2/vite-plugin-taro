@@ -4,6 +4,7 @@ import { normalizeModuleId, resolveAppComponentPath, resolvePageComponentPath } 
 import { createAppConfig } from '../../../utils/project-config.ts'
 import { appComponentId } from '../../client/constant.ts'
 import { orderPages } from '../../page/order-pages.ts'
+import { pageMetadataKey } from '../../page/page-metadata-key.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import {
     appShellFileName,
@@ -95,12 +96,16 @@ export function createMiniResolver(
             const normalizedId = normalizeModuleId(id)
 
             if (normalizedId === normalizedAppCapsulePath) {
-                return specializeAppCapsule({
-                    code,
-                    id,
-                    appConfig: createAppConfig(contract.options, pages),
-                    sourcemap
-                })
+                return {
+                    ...specializeAppCapsule({
+                        code,
+                        id,
+                        appConfig: createAppConfig(contract.options, pages),
+                        sourcemap
+                    }),
+                    // The application module publishes the ordered pages for consumers of the current compiler graph.
+                    meta: { [pageMetadataKey]: pages }
+                }
             }
 
             if (normalizedId === normalizedPageCapsulePath) {

@@ -159,9 +159,11 @@ test('installs both Taobao HMR entries and applies interpreter patches through n
                 type: 'custom',
                 event: interpreterServerEvent,
                 data: {
+                    kind: 'patches',
                     buildId: mode,
                     patches: [
                         {
+                            type: 'Patch',
                             seq: 1,
                             changedIds: ['tb-feature'],
                             code: "__rolldown_runtime__.registerFactory('tb-feature', () => {})"

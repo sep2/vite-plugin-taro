@@ -7,7 +7,7 @@ test('waits for the patch containing the saved source', async (context) => {
     const socket = new EventTarget()
     const removeListener = context.mock.method(socket, 'removeEventListener')
     const pending = waitForInterpreterPatch(socket, 'saved source')
-    const saved = { buildId: 'build', patches: [{ seq: 1, changedIds: [], code: 'saved source' }] }
+    const saved = { kind: 'patches', buildId: 'build', patches: [{ code: 'saved source' }] }
     for (const message of [
         { type: 'connected' },
         { event: interpreterServerEvent, data: { ...saved, patches: [{ code: 'previous source' }] } },

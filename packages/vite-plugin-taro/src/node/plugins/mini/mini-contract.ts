@@ -39,8 +39,7 @@ export type MiniSubpackage = Readonly<{
 /** Complete final-graph input supplied to one target's project-skeleton generator. */
 export type MiniProjectSkeletonInput = Readonly<{
     pages: readonly ResolvedPage[]
-    /** Taro host exports in the application graph used by this output. */
-    componentExports: readonly string[]
+    bundle: Rolldown.OutputBundle
     subpackages: readonly MiniSubpackage[]
     nativeComponents: readonly MiniNativeComponentRegistration[]
     isProduction: boolean

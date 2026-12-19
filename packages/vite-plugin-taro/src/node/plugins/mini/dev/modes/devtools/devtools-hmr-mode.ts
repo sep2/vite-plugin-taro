@@ -4,7 +4,7 @@ import { createExactModuleIdFilter } from '../../../../../utils/modules.ts'
 import { isMiniAppShell, isMiniPageShell, miniPageShellId } from '../../../module/module.ts'
 import { hmrInfoFileName } from '../../hmr-files.ts'
 import type { MiniHmrMode } from '../../hmr-mode.ts'
-import type { SourceBatch } from '../../hmr-protocol.ts'
+import type { PatchUpdate } from '../../hmr-protocol.ts'
 
 export const devtoolsPatchesFileName = 'hmr/patches.js'
 
@@ -12,12 +12,12 @@ export const devtoolsPatchesFileName = 'hmr/patches.js'
  * Collects behavior that depends on native development-tool project-file compilation.
  *
  * Runtime entry, Page transform, entry banners, and patch delivery stay in one descriptor because they implement one protocol:
- * DevTools observes a changed Page dependency, re-executes the Page shell, and that shell synchronously gives the current
+ * DevTools observes a changed Page dependency, re-executes the Page shell, and that shell synchronously gives the cumulative
  * native factory payload to the persistent App runtime. Mixing any one of these pieces with another mode would break that chain.
  */
 export function createDevtoolsHmrMode(runtimeFile: string): MiniHmrMode {
     return {
-        rebuildStrategy: 'never',
+        rebuildStrategy: 'on-failure',
         runtimeFile,
         plugins: [createDevtoolsPagePlugin()],
         entryBanner(chunk) {
@@ -31,19 +31,47 @@ export function createDevtoolsHmrMode(runtimeFile: string): MiniHmrMode {
             }
             return ''
         },
-        // A literal dependency must be present when DevTools first compiles each Page.
-        initialFile: { fileName: devtoolsPatchesFileName, source: 'module.exports = undefined;\n' },
-        publish: (batch, output) => output.write(devtoolsPatchesFileName, renderDevtoolsPatches(batch))
-    }
+        // Every Page requires this path from its first complete build. Exporting undefined keeps that dependency valid while
+        // making initial Page evaluation a no-op in the runtime adapter until a real cumulative patch suffix exists.
+        reset: () => ({
+            kind: 'write',
+            fileName: devtoolsPatchesFileName,
+            source: renderInitialDevtoolsPatches()
+        }),
+        // Later publications always replace the same watched path. The journal supplies the entire unacknowledged suffix so a
+        // coalesced or missed DevTools file event cannot strand the App runtime between two Rolldown generations.
+        publish: (publication) => ({
+            kind: 'write',
+            fileName: devtoolsPatchesFileName,
+            source: renderDevtoolsPatches(publication.buildId, publication.patches)
+        })
+    } satisfies MiniHmrMode
 }
 
-/** The Page supplies the runtime binding so retained factory closures share the active App. */
-export function renderDevtoolsPatches({ buildId, patches }: SourceBatch): string {
-    const factories = patches.map(
-        ({ seq, changedIds, code }) =>
-            `{seq: ${seq}, changedIds: ${JSON.stringify(changedIds)}, factory: (__rolldown_runtime__) => {\n"use strict";\n${code}\n}}`
+/** Provides a valid, inert CommonJS dependency before the host has a patch range to publish. */
+export function renderInitialDevtoolsPatches(): string {
+    return 'module.exports = undefined;\n'
+}
+
+/**
+ * Renders the cumulative patch suffix as inert CommonJS data.
+ *
+ * DevTools re-executes a live Page because this physical dependency changed. The Page banner passes the exported payload to the
+ * persistent App runtime before importing its capsule. Keeping the module inert—rather than applying factories at top level—
+ * makes that ordering explicit, lets the runtime reject stale build IDs, and makes replay by several live Pages safe.
+ * The caller-supplied parameter binds every generated runtime reference, including closures retained for lazy modules.
+ */
+export function renderDevtoolsPatches(buildId: string, patches: readonly PatchUpdate[]): string {
+    if (patches.length === 0) {
+        throw new Error('Cannot render an empty Mini Program patch range.')
+    }
+
+    const rendered = patches.map(
+        (patch) =>
+            `{seq: ${patch.seq}, changedIds: ${JSON.stringify(patch.changedIds)}, factory: (__rolldown_runtime__) => {\n${patch.code}\n}}`
     )
-    return `module.exports = {buildId: ${JSON.stringify(buildId)}, patches: [${factories.join(',')}]};\n`
+
+    return `module.exports = {buildId: ${JSON.stringify(buildId)}, patches: [${rendered.join(',')}]};\n`
 }
 
 /** Transforms the shared Page shell, including its route-qualified entries. */

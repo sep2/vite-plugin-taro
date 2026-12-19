@@ -21,7 +21,7 @@ import {
 
 /** Emits recursive named templates with independent App and Page roots and target-owned package declarations. */
 export function createRecursiveSkeleton(
-    { componentExports, pages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
+    { bundle, pages, nativeComponents, isProduction }: MiniProjectSkeletonInput,
     contract: MiniContract,
     platform: Readonly<{
         template: RecursiveTemplate
@@ -30,7 +30,7 @@ export function createRecursiveSkeleton(
         subpackages: readonly MiniJsonObject[]
     }>
 ): Rolldown.EmittedAsset[] {
-    const { options, output } = contract
+    const { options, output, taro } = contract
     const { template, extension, directive, subpackages } = platform
     const baseFileName = `base${extension}`
     const nativeComponentConfig = createNativeComponentConfig(nativeComponents)
@@ -42,7 +42,9 @@ export function createRecursiveSkeleton(
         createTextAsset(
             baseFileName,
             buildRecursiveBaseTemplate(
-                template.buildTemplate(collectTemplateComponentConfig(componentExports, nativeComponents)),
+                template.buildTemplate(
+                    collectTemplateComponentConfig(bundle, taro.componentsReactPath, nativeComponents)
+                ),
                 directive
             )
         ),

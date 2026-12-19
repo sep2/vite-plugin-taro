@@ -12,7 +12,6 @@ import { pageInitializationSource } from './page-initialization-source.ts'
 import { projectTempDir } from './project-temp-dir.ts'
 
 export type DevToolsProjectHarness = Readonly<{
-    evaluate: (source: string) => Promise<unknown>
     inputElement: (selector: string, value: string) => Promise<void>
     markerPath: string
     navigate: (action: string, url: string | undefined) => Promise<void>
@@ -84,12 +83,8 @@ const testDeadline = Date.now() + testBudgetMilliseconds
 const devToolsClient = process.env.VPT_HMR_DEVTOOLS_CLIENT ?? 'Pi'
 
 /** Runs development-server cases against one fixed temporary project. */
-export function withDevToolsHarness(
-    testName: string,
-    testCase: TestCase,
-    prepare?: (root: string) => Promise<void>
-): Promise<void> {
-    return withServerHarness(testName, testCase, (root) => startDevelopmentServer(root, undefined), prepare)
+export function withDevToolsHarness(testName: string, testCase: TestCase): Promise<void> {
+    return withServerHarness(testName, testCase, (root) => startDevelopmentServer(root, undefined))
 }
 
 /** Runs production build-watch cases through the same project, process, and DevTools ownership boundary. */
@@ -102,14 +97,9 @@ export function withPortSwapHarness(testCase: (harness: PortSwapHarness) => Prom
     return withHarnessLifecycle(true, () => runPortSwapHarness(testCase))
 }
 
-async function withServerHarness(
-    testName: string,
-    testCase: TestCase,
-    startServer: StartServer,
-    prepare?: (root: string) => Promise<void>
-): Promise<void> {
+async function withServerHarness(testName: string, testCase: TestCase, startServer: StartServer): Promise<void> {
     return withHarnessLifecycle(testName !== 'setup', () =>
-        runLockedHarness(resolveTestRoot(), testName, testCase, startServer, prepare)
+        runLockedHarness(resolveTestRoot(), testName, testCase, startServer)
     )
 }
 
@@ -213,12 +203,10 @@ async function runLockedHarness(
     root: string,
     testName: string,
     testCase: TestCase,
-    startServer: StartServer,
-    prepare: ((root: string) => Promise<void>) | undefined
+    startServer: StartServer
 ): Promise<void> {
     await buildPlugin()
     await prepareFixture(root)
-    await prepare?.(root)
     await writeFile(path.join(root, 'vite.log'), '')
     // Own the current process across restarts. Failed starts clean up their own child before rejecting.
     let server = await startServer(root)
@@ -383,16 +371,7 @@ function createHarness(root: string, outDir: string, restartServer: () => Promis
 }
 
 function createProjectHarness(root: string, outDir: string): DevToolsProjectHarness {
-    async function evaluate(source: string) {
-        const output = await runTool('automation_evaluate', outDir, { 'fn-source': source })
-        if (!isRecord(output) || !isRecord(output.result)) {
-            throw new Error('Expected a simulator evaluation response')
-        }
-        return output.result.result
-    }
-
     return {
-        evaluate,
         inputElement: async (selector, value) => {
             const result = await runTool('automation_element_action', outDir, {
                 selector: selector,
@@ -441,7 +420,15 @@ function createProjectHarness(root: string, outDir: string): DevToolsProjectHarn
             }
             return result
         },
-        readPageInitialization: () => evaluate(pageInitializationSource),
+        readPageInitialization: async () => {
+            const output = await runTool('automation_evaluate', outDir, {
+                'fn-source': pageInitializationSource
+            })
+            if (!isRecord(output) || !isRecord(output.result)) {
+                throw new Error('Expected native Page initialization response')
+            }
+            return output.result.result
+        },
         readPageStack: async () => {
             const result = await runTool('automation_runtime_info', outDir, { action: 'pageStack' })
             if (!isRecord(result) || !Array.isArray(result.pageStack)) {

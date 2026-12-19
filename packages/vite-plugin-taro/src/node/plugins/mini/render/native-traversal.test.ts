@@ -36,22 +36,6 @@ function execute(code: string, require: (id: string) => unknown): Record<string,
     return exports
 }
 
-test('shares import.meta across native exports and nested scopes', () => {
-    const source = [
-        'export const label = "中文 🚀 import.meta"',
-        'export const meta = import.meta',
-        'function read(__vpt_meta__) { return import.meta }',
-        'export const nested = read(null)',
-        'export const url = import.meta.url'
-    ].join('\n')
-    const result = compile(source, true)
-    const exports = execute(result.code, (id) => assert.fail(id))
-    assert.equal(exports.label, '中文 🚀 import.meta')
-    assert.strictEqual(exports.nested, exports.meta)
-    assert.equal(exports.url, chunk.fileName)
-    assert.deepEqual(result.map?.sourcesContent, [source])
-})
-
 for (const sourcemap of [false, true]) {
     test(`combines live-export updates and lexical this edits without losing source positions (maps: ${sourcemap})`, () => {
         const code = [

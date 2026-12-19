@@ -1,21 +1,23 @@
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { normalizePath, type PluginOption, type Rolldown, transformWithOxc } from 'vite'
+import { normalizePath, type PluginOption, transformWithOxc } from 'vite'
+import { cleanOutputFiles } from '../../../utils/clean-output-files.ts'
 import { esTarget } from '../../../utils/constant.ts'
 import { isClientEnvironment } from '../../../utils/is-client-environment.ts'
 import { memoize } from '../../../utils/memoize.ts'
 import { createExactModuleIdFilter } from '../../../utils/modules.ts'
-import { appComponentId } from '../../client/constant.ts'
+import { pageMetadataKey } from '../../page/page-metadata-key.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import { miniAppCapsuleId, miniPageCapsuleId, pageComponentId, rolldownRuntimeId } from '../module/module.ts'
-import { replaceExactlyOnce } from '../skeleton/skeleton-utils.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
+import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { createMiniViteClientPlugin } from './create-mini-vite-client-plugin.ts'
 import { createMiniDevHost, type MiniDevHost } from './dev-host.ts'
-import type { FactoryProject } from './factory-output.ts'
+import { hmrInfoFileName } from './hmr-files.ts'
 import { createMiniHmrMode } from './hmr-mode.ts'
 import { hmrEndpointPath } from './hmr-protocol.ts'
+import { injectDevPageComponent } from './inject-dev-page-component.ts'
 import { createMiniReactRefreshTransforms } from './react-refresh.ts'
 
 /**
@@ -27,16 +29,22 @@ import { createMiniReactRefreshTransforms } from './react-refresh.ts'
  */
 export function createMiniDevelopmentPlugin(
     contract: MiniContract,
-    styles: Pick<MiniStyleService, 'finalizeUpdate' | 'getStyleBytes'>,
-    pages: FactoryProject['pages']
+    styles: Pick<MiniStyleService, 'finalizeUpdate'>
 ): PluginOption[] {
-    // Resolve once so plugins, delivery, entry banners, and runtime bundling cannot disagree about the active mechanism.
+    // Resolve once so plugins, journal effects, entry banners, and runtime bundling cannot disagree about the active mechanism.
     const hmrMode = createMiniHmrMode(contract.options.hmr, contract.runtime)
+    const reset = hmrMode.reset?.()
 
-    // configureServer and closeBundle share the host for this server's lifetime.
+    /*
+     * Vite creates this plugin descriptor before a server or DevEngine exists, then invokes configureServer and closeBundle on
+     * different lifecycle stacks. This mutable handle transfers the one client-owned host between those hooks: configureServer
+     * assigns it after asynchronous construction, and closeBundle reads it to drain the same engine. Environment scoping ensures
+     * only the client hook pair participates. Capturing a construction Promise would start too early, while recreating the host
+     * in closeBundle would lose every live action, patch, style, and client frontier owned by the running instance.
+     */
     let host: MiniDevHost | null = null
-    // Each complete render supplies the context for modules discovered during lazy compilation.
-    let context: Rolldown.PluginContext
+    // Clean once per server: recovery builds may reuse unchanged files without re-emitting them.
+    let initialOutputPending = true
     return [
         {
             name: 'vpt:mini-dev',
@@ -74,20 +82,56 @@ export function createMiniDevelopmentPlugin(
                 // asks bundledDev to create its hard-coded skip-write DevEngine.
                 order: 'post',
                 async handler(server) {
+                    // The former startup cleanup removed live Page files before the replacement build. On fast restarts,
+                    // DevTools could reload the App yet stop observing subsequent Page patches; do not unlink here.
                     host = await createMiniDevHost({
-                        server,
-                        styles,
-                        hmrMode,
-                        project: { contract, pages, getModuleInfo: (id) => context.getModuleInfo(id) }
+                        server: server,
+                        contract: contract,
+                        styles: styles,
+                        hmrMode: hmrMode
                     })
                 }
             },
 
             generateBundle: {
                 order: 'post',
-                handler() {
-                    context = this
-                    return emitMiniPublicAssets(this)
+                async handler(_, bundle) {
+                    // The shared output plugin emits the production App wrapper during every complete build: startup and each
+                    // recovery build, not just once when this plugin instance is created. Development transfers that file
+                    // to the host so its only physical write happens after the complete output and matching mode state are durable.
+                    removeDevelopmentAppStyle(bundle, appStyleName(contract.styles.ext))
+
+                    await emitMiniPublicAssets(this)
+                }
+            },
+
+            writeBundle: {
+                order: 'post',
+                async handler(_, bundle) {
+                    if (!initialOutputPending) {
+                        return
+                    }
+                    // App is a required entry whose transform publishes page metadata before successful output. Resolve its
+                    // exact graph identity through the compiler so filesystem casing and separators agree on every platform.
+                    const app = await this.resolve(miniAppCapsuleId)
+                    const pages = this.getModuleInfo(app!.id)!.meta[pageMetadataKey]!
+
+                    // These files are owned by DevTools or the host, not necessarily emitted in Rolldown's bundle.
+                    const hostFiles = [
+                        contract.output.projectConfigFilename,
+                        contract.output.projectPrivateConfigFilename,
+                        appStyleName(contract.styles.ext),
+                        globalStyleName(contract.styles.ext),
+                        ...pages.map((page) => page.styleName),
+                        ...(hmrMode.rebuildStrategy === 'on-failure' ? [hmrInfoFileName] : []),
+                        ...(reset?.kind === 'write' ? [reset.fileName] : [])
+                    ]
+
+                    // Remove obsolete files only after the new output has been written, retaining project settings and
+                    // host-published files. Until then (or if startup fails), the previous output remains available.
+                    const { root, build } = this.environment.config
+                    cleanOutputFiles(path.resolve(root, build.outDir), [...Object.keys(bundle), ...hostFiles])
+                    initialOutputPending = false
                 }
             },
 
@@ -98,27 +142,27 @@ export function createMiniDevelopmentPlugin(
                 }
             }
         },
-        hmrMode.rebuildStrategy === 'never' && {
-            name: 'vpt:factory-entries',
+        // Only serve rewrites the Page capsule: production must pass PageComponent directly to host.createPage(),
+        // while a late-opened dev Page must select its installed HMR factory before Taro captures the original export.
+        {
+            name: 'vpt:mini-page-capsule-hmr',
             apply: 'serve',
             transform: {
                 order: 'pre',
-                filter: { id: [miniAppCapsuleId, miniPageCapsuleId].map(createExactModuleIdFilter) },
-                async handler(source, capsuleId) {
-                    const app = capsuleId === miniAppCapsuleId
-                    const name = app ? 'AppComponent' : 'PageComponent'
-                    const specifier = app ? appComponentId : pageComponentId
-                    const target = await this.resolve(specifier, capsuleId)
-                    if (!target) {
-                        throw new Error(`Failed to resolve ${name} imported by ${capsuleId}`)
+                filter: { id: createExactModuleIdFilter(miniPageCapsuleId) },
+                async handler(capsuleCode, capsuleId) {
+                    // The capsule ID carries the route, so Vite resolves its actual Page import here. Reconstructing a path
+                    // from the route would drift from the resolver if the source layout or extension changes.
+                    const component = await this.resolve(pageComponentId, capsuleId)
+                    if (!component) {
+                        throw new Error(`Failed to resolve Page component imported by ${capsuleId}`)
                     }
-                    const id = normalizePath(path.relative(this.environment.config.root, target.id))
-                    const quoted = `'${specifier.replace('\0', '\\0')}'`
-                    // Only the edge is lazy. Native configuration is synchronous, after the package has registered.
-                    const framework = app ? 'import "react/jsx-dev-runtime";import "/@vite/client";' : ''
-                    const entry = `${framework}export const seed=()=>import(${quoted});const ${name}=__rolldown_runtime__.initModule(${JSON.stringify(id)}).default;`
-                    const code = replaceExactlyOnce(source, `import ${name} from ${quoted}`, entry, name)
-                    return { code: app ? code : `${code}\nimport.meta.hot.accept();`, map: null }
+
+                    // Vite returns an absolute source ID; Rolldown's installed factories use root-relative, POSIX IDs.
+                    // Passing the absolute path (or Windows separators) makes hasFactory miss and first mount stays stale.
+                    const componentId = normalizePath(path.relative(this.environment.config.root, component.id))
+
+                    return injectDevPageComponent({ capsuleCode, componentId, capsuleId })
                 }
             }
         },
@@ -146,6 +190,29 @@ export function createMiniDevelopmentPlugin(
         ...hmrMode.plugins,
         ...createMiniReactRefreshTransforms()
     ]
+}
+
+/**
+ * Transfers development ownership of the App stylesheet from complete output to the dev host.
+ *
+ * The ordinary output hook emits the static production wrapper during every complete build. In development, the existing
+ * physical wrapper instead contains the previous complete-build marker. If the static asset remained in this bundle, the
+ * DevEngine would:
+ *
+ * 1. replace the versioned wrapper with static production bytes while JavaScript and HMR metadata are still being finalized;
+ * 2. let the native tool observe that root-style change and reload the App against the previous patch identity, or before a
+ *    rebuild-mode transaction has completed;
+ * 3. let the host replace the wrapper again with the new marker, causing a second App reload.
+ *
+ * Deleting the in-memory bundle entry avoids both premature writes. Startup cleanup retains DevTools project configuration
+ * but removes the prior physical App stylesheet; recovery builds do not clean. The host publishes the stylesheet once afterward.
+ * Patch modes first reset delivery and publish matching `hmr/info.js`; rebuild mode has no patch state and writes a fresh marker
+ * directly. Incremental HMR never enters this complete-output hook and changes only the imported global stylesheet; rewriting
+ * the App root would reload the runtime while a JavaScript patch is awaiting acknowledgement. The serve-only plugin leaves
+ * production output unchanged.
+ */
+export function removeDevelopmentAppStyle(bundle: Record<string, unknown>, appStyleFileName: string): void {
+    delete bundle[appStyleFileName]
 }
 
 /** The Mini DevEngine writes Rolldown output directly, bypassing Vite's normal build-time publicDir copy. */

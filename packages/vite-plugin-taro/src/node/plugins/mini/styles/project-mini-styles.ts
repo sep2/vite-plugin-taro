@@ -44,12 +44,15 @@ export function projectMiniStyles(
     const appRoots = cssCodeSplit
         ? [entries.appEntry.capsuleId]
         : [entries.appEntry.capsuleId, ...entries.pageEntries.map((entry) => entry.capsuleId)]
-    const app = collectStyles(appRoots, styleByModuleId, context)
-    const appEntry = { ...entries.appEntry, ...summarizeStyles(app.styles) }
-    const pageEntries = entries.pageEntries.map((entry) => {
-        const page = collectStyles(cssCodeSplit ? [entry.capsuleId] : [], styleByModuleId, context, app)
-        return { ...entry, ...summarizeStyles(page.styles) }
-    })
+    const appEntry = {
+        ...entries.appEntry,
+        ...projectStyles(appRoots, new Set<string>(), styleByModuleId, context)
+    }
+    const appStyleIds = new Set(appEntry.styles.keys())
+    const pageEntries = entries.pageEntries.map((entry) => ({
+        ...entry,
+        ...projectStyles(cssCodeSplit ? [entry.capsuleId] : [], appStyleIds, styleByModuleId, context)
+    }))
 
     // This transaction-local union keeps shared JavaScript consistent with every App/Page stylesheet.
     const classSet = new Set(appEntry.classSet)
@@ -62,24 +65,23 @@ export function projectMiniStyles(
     return { appEntry, pageEntries, classSet }
 }
 
-/** Each Page can skip exact modules reached by the App. Query variants may have different dependencies. */
-function collectStyles(
+/** Traverses an ordered set of capsules without pruning dependency edges of excluded App-owned stylesheets. */
+function projectStyles(
     roots: readonly string[],
+    appStyleIds: ReadonlySet<string>,
     styleByModuleId: ReadonlyMap<string, StyleSource>,
-    context: ModuleGraph,
-    app?: { modules: ReadonlySet<string>; styles: ReadonlyMap<string, ProjectedStyle> }
+    context: ModuleGraph
 ) {
-    // Each traversal tracks exact modules for cycles and physical styles for dependency-first cascade order.
-    const modules = new Set<string>()
+    // This projection-local set terminates cycles and deduplicates exact module identities, including route/query variants.
+    const visitedModuleIds = new Set<string>()
+    // This projection-local map deduplicates physical styles and retains their dependency-first cascade order.
     const styles = new Map<string, ProjectedStyle>()
-    // Only styles outside the App can contribute to a Page, even when more imports remain.
-    const available = styleByModuleId.size - (app?.styles.size ?? 0)
 
     const visit = (moduleId: string): void => {
-        if (styles.size === available || modules.has(moduleId) || app?.modules.has(moduleId)) {
+        if (visitedModuleIds.has(moduleId)) {
             return
         }
-        modules.add(moduleId)
+        visitedModuleIds.add(moduleId)
 
         const moduleInfo = context.getModuleInfo(moduleId)
         if (!moduleInfo) {
@@ -90,14 +92,14 @@ function collectStyles(
 
         const styleId = normalizeModuleId(moduleId)
         const style = styleByModuleId.get(styleId)
-        if (style?.css === undefined || app?.styles.has(styleId) || styles.has(styleId)) {
+        if (style?.css === undefined || appStyleIds.has(styleId) || styles.has(styleId)) {
             return
         }
         styles.set(styleId, { css: style.css, classSet: style.tailwind?.classSet })
     }
 
     roots.forEach(visit)
-    return { modules, styles }
+    return summarizeStyles(styles)
 }
 
 /** Joins an ordered physical-style selection with precisely its surviving Tailwind candidates. */

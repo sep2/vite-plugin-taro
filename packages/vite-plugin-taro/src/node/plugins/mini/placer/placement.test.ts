@@ -110,11 +110,9 @@ test('keeps nested lazy chunks and shared dependencies in main when automatic su
         'shared.js': renderedChunk('shared.js', {})
     }
     for (const chunk of Object.values(chunks)) {
-        for (const field of ['imports', 'dynamicImports']) {
-            Object.defineProperty(chunk, field, {
-                get: () => assert.fail(`Main-only placement must skip ${field} analysis`)
-            })
-        }
+        Object.defineProperty(chunk, 'dynamicImports', {
+            get: () => assert.fail('Main-only placement must skip dynamic-import analysis')
+        })
     }
     const placement = createPlacement({
         automaticSubpackages: 'off',

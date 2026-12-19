@@ -23,7 +23,7 @@ import {
 } from './module/module.ts'
 import { createMiniNativeComponentPlugin } from './native/create-mini-native-component-plugin.ts'
 import { createTransportOutput } from './output/create-transport-output.ts'
-import { createBuildAppStyle, createOutputFiles } from './output/files.ts'
+import { createOutputFiles } from './output/files.ts'
 import { createMiniOverridePlugin } from './override/create-mini-override-plugin.ts'
 import { createMiniPlacementPlugin, type MiniPlacementPlugin } from './placer/placer.ts'
 import { createMiniPolyfillPlugin } from './polyfill/create-mini-polyfill-plugin.ts'
@@ -46,7 +46,7 @@ export function createMiniTargetPlugins(contract: MiniContract): PluginOption[] 
         createMiniNativeComponentPlugin(),
         createMiniPolyfillPlugin(contract),
         createMiniGlobalPlugin(placer),
-        createMiniDevelopmentPlugin(contract, styles, resolver.pages),
+        createMiniDevelopmentPlugin(contract, styles),
         createMiniWatchPlugin(contract),
         createMiniOverridePlugin(contract)
     ]
@@ -194,32 +194,22 @@ function createMiniPlugin(
                 // declare only surviving package roots in app.json. The standalone global provider is emitted separately
                 // after this hook; it has no graph edges, native components, or subpackage ownership to plan.
                 const subpackages = placer.getSubpackages()
-                const { command, isProduction } = this.environment.config
-                const factoryMode = command === 'serve' && contract.options.hmr?.mode !== 'rebuild'
 
                 // Emit after minification so native loaders always receive quoted literal paths, without a repair pass.
                 for (const file of createTransportOutput({
                     bundle,
                     subpackages,
-                    factoryMode,
                     getPackageLocation: placer.getPackageLocation
                 })) {
                     this.emitFile(file)
                 }
 
-                // The factory host emits the skeleton once the application graph and package owners are known.
-                if (factoryMode) {
-                    return
-                }
-                if (command === 'build') {
-                    this.emitFile(createBuildAppStyle(contract.styles.ext))
-                }
                 const outputFiles = await createOutputFiles({
                     bundle,
                     contract,
                     pages: resolver.pages,
                     subpackages,
-                    isProduction,
+                    isProduction: this.environment.config.isProduction,
                     getModuleInfo: (moduleId) => this.getModuleInfo(moduleId),
                     getPackageLocation: placer.getPackageLocation
                 })

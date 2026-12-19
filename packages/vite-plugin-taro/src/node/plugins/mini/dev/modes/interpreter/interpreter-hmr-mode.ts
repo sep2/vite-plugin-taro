@@ -3,11 +3,12 @@ import { interpreterServerEvent } from '../../../../../../runtime/mini/dev/modes
 import { isMiniAppShell } from '../../../module/module.ts'
 import { hmrInfoFileName } from '../../hmr-files.ts'
 import type { MiniHmrMode } from '../../hmr-mode.ts'
+import type { PatchPublication } from '../../hmr-protocol.ts'
 
 /** Creates the pure interpreter adapter whose events are dispatched by the shared development host. */
 export function createInterpreterHmrMode(runtimeFile: string): MiniHmrMode {
     return {
-        rebuildStrategy: 'never',
+        rebuildStrategy: 'on-failure',
         runtimeFile,
         plugins: [],
         entryBanner(chunk) {
@@ -17,6 +18,14 @@ export function createInterpreterHmrMode(runtimeFile: string): MiniHmrMode {
             }
             return ''
         },
-        publish: (batch, output) => output.send(interpreterServerEvent, batch)
-    }
+        publish: (publication: PatchPublication) => ({
+            kind: 'event',
+            event: interpreterServerEvent,
+            data: {
+                kind: 'patches',
+                buildId: publication.buildId,
+                patches: publication.patches
+            }
+        })
+    } satisfies MiniHmrMode
 }

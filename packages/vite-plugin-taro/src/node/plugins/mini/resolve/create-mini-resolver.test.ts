@@ -6,6 +6,7 @@ import type { VptPageOption } from '../../../../options.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import { createAliMiniContract } from '../../ali/plugins.ts'
 import { appComponentId } from '../../client/constant.ts'
+import { pageMetadataKey } from '../../page/page-metadata-key.ts'
 import { createTtMiniContract } from '../../tt/plugins.ts'
 import { createWxMiniContract } from '../../wx/plugins.ts'
 import type { MiniContract } from '../mini-contract.ts'
@@ -242,7 +243,7 @@ test('retains App entries with an empty resolved Page list', () => {
     assert.deepEqual(resolver.pages, [])
 })
 
-test('uses configured pages for entries, route resolution and App configuration', () => {
+test('uses configured pages for entries, route resolution and capsule metadata', () => {
     const projectRoot = path.resolve('/project')
     const generations: readonly VptPageOption[][] = [
         [{ path: 'pages/home/index', config: { title: 'Home' }, prerender: true }, { path: 'pages/detail/index' }],
@@ -273,7 +274,8 @@ test('uses configured pages for entries, route resolution and App configuration'
             })
         }
         const app = specialize('const config = __VPT_APP_CONFIG__', appEntry.capsuleId, false)
-        assert.ok(app)
+        assert.ok(app && 'meta' in app)
+        assert.strictEqual(app.meta[pageMetadataKey], resolver.pages)
         assert.deepEqual(
             Function(`${app.code}; return config`)().pages,
             pages.map((page) => page.path)
@@ -324,7 +326,8 @@ test('specializes the App capsule with the configured App JSON', () => {
     const resolver = createMiniResolver(contract)
     const result = resolver.specialize('export default __VPT_APP_CONFIG__', modules.appCapsule)
 
-    assert.ok(result)
+    assert.ok(result && 'meta' in result)
+    assert.strictEqual(result.meta[pageMetadataKey], resolver.pages)
     assert.match(result.code, /"pages":\s*\[\s*["']pages\/home\/index["']/)
     assert.doesNotMatch(result.code, /stale\/page/)
     assert.match(result.code, /"navigationBarTitleText":\s*["']Example["']/)

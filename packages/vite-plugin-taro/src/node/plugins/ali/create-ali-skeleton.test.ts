@@ -42,7 +42,7 @@ test('assembles shared AXML templates from the target contract', () => {
     const { projectConfigFilename, projectPrivateConfigFilename } = contract.output
     const output = contract.output.generateProjectSkeleton(
         {
-            componentExports: [],
+            bundle: {},
             pages: contract.options.pages.map(resolvePage),
             subpackages: [{ root: 'sub/p_example', pages: [] }],
             nativeComponents: [
