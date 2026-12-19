@@ -4,8 +4,10 @@ import type { DevEngine, DevOptions } from 'rolldown/experimental'
 import { asyncScheduler } from 'rxjs'
 import type { ViteDevServer } from 'vite'
 import {
+    type RuntimeChange,
     type RuntimeControlMessage,
     type RuntimeReport,
+    runtimeChangeEvent,
     runtimeControlEvent,
     runtimeReportEvent
 } from '../../../../runtime/mini/dev/hmr-protocol.ts'
@@ -13,7 +15,8 @@ import { dev } from '../../../utils/vite-rolldown.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
-import { createHmrResultsStream } from './create-hmr-results-stream.ts'
+import { createHmrResultsStream, type HmrBatch } from './create-hmr-results-stream.ts'
+import { createPageModuleNumbers } from './create-page-module-numbers.ts'
 import { hmrInfoFileName, renderDevelopmentAppStyle, renderHmrInfo, writeDevelopmentFile } from './hmr-files.ts'
 import type { MiniHmrAction, MiniHmrMode } from './hmr-mode.ts'
 import { type HmrInfo, hmrEndpointPath, type PatchUpdate } from './hmr-protocol.ts'
@@ -23,6 +26,7 @@ import { PatchJournal } from './patch-journal.ts'
 
 declare module 'vite' {
     interface CustomEventMap {
+        'vpt:mini-hmr:change': RuntimeChange
         'vpt:mini-hmr:control': RuntimeControlMessage
         'vpt:mini-hmr:report': RuntimeReport
     }
@@ -33,21 +37,19 @@ export type MiniDevHost = Readonly<{
 }>
 
 type HmrUpdatesResult = Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]
-type HmrUpdates = Exclude<HmrUpdatesResult, Error>
 type DevOutputResult = Parameters<NonNullable<DevOptions['onOutput']>>[0]
 /** A complete build callback is a host action whether it carries durable output or an initial/later build failure. */
 type OutputAction = Readonly<{ kind: 'output'; result: DevOutputResult }>
 
 type HostAction =
-    | Readonly<{ kind: 'publish'; result: HmrUpdates }>
+    | Readonly<{ kind: 'change'; result: HmrBatch }>
     | Readonly<{ kind: 'error'; error: Error }>
     | Readonly<{ kind: 'report'; report: RuntimeReport }>
     | OutputAction
     | Readonly<{ kind: 'listening' }>
 
 /**
- * One frame-sized window folds an editor burst into one style/delivery transaction without waiting for edits to stop.
- * The result stream retains every Rolldown payload in order, so batching never drops factories or sequence numbers.
+ * Send one change notice per frame, preserving all invalidation generations for DevRuntime.markStale.
  */
 const hmrBatchMilliseconds = 16
 
@@ -58,22 +60,24 @@ const hmrBatchMilliseconds = 16
  *
  * The shared style service carries the resolver's immutable App/Page cascade policy while Rolldown remains authoritative for
  * every live import edge. Keeping those responsibilities in the same serialized host transaction prevents JavaScript factories,
- * physical native styles, and Rolldown's published frontier from describing different source generations.
+ * physical native styles, and the patch journal from describing different source generations.
  */
 export async function createMiniDevHost({
     server,
     contract,
     styles,
-    hmrMode
+    hmrMode,
+    pageComponents
 }: {
     server: ViteDevServer
     contract: Pick<MiniContract, 'options' | 'styles'>
     styles: Pick<MiniStyleService, 'finalizeUpdate'>
     hmrMode: MiniHmrMode
+    pageComponents: ReadonlySet<string>
 }): Promise<MiniDevHost> {
     const bundledDev = getBundledDev(server)
 
-    // All callbacks admit typed actions through this edge; concatMap is the sole owner of effect ordering and mutable host state.
+    // Serialize physical writes, runtime messages and complete build boundaries through one action queue.
     const hostActions = createHostActions<HostAction>(applyHostAction, (action, error) =>
         logMiniError(server.config.logger, `${contract.options.target} HMR ${action.kind} failed`, error)
     )
@@ -89,16 +93,19 @@ export async function createMiniDevHost({
         hostActions.next({ kind: 'report', report: report })
     })
 
+    const pages = createPageModuleNumbers(pageComponents)
+    // The output includes changes up to its generation. A newer scan supersedes in-flight pulls even during batching.
+    let outputGeneration = 0
+    let latestGeneration = 0
+    // One App build accumulates roots until a pull succeeds. Only rendered deliveries consume a sequence.
+    let session: { buildId: string; seq: number; changedIds: Set<string> }
     const engine: DevEngine = await createEngine()
 
     const hmrResults = createHmrResultsStream(
         hmrBatchMilliseconds,
         asyncScheduler,
         (result) => {
-            // One reduced window becomes one host transaction: style preparation, one cumulative mode publication, then ordered
-            // delivery notifications for every original Rolldown payload retained by the stream. The reduction changes physical
-            // write count only; notification count and order still match Rolldown's sequence frontier exactly.
-            hostActions.next({ kind: 'publish', result: result })
+            hostActions.next({ kind: 'change', result })
         },
         (error) => {
             /*
@@ -114,12 +121,9 @@ export async function createMiniDevHost({
     /*
      * BundledDev is Vite's mutable environment adapter. Transfer its engine slot to the one physical writer created above so
      * Vite middleware and close() address the same engine; leaving the slot untouched would make listen() create a second,
-     * skip-write browser engine with a divergent graph. Disable Vite's access-triggered regeneration because the selected
-     * Rolldown update strategy owns every rebuild decision. Finally replace listen so readiness waits for physical initial output
-     * instead of Vite's in-memory bundle. These assignments are installation-time ownership transfer, never per-update state.
+     * skip-write browser engine with a divergent graph.
      */
     bundledDev._devEngine = engine
-    bundledDev.triggerBundleRegenerationIfStale = async () => false
     bundledDev.listen = async () => {
         /*
          * Subscribe before run because DevEngine intentionally fulfills run() after an initial plugin failure and emits that
@@ -178,16 +182,13 @@ export async function createMiniDevHost({
 
         const port = boundPort(server)
         if (port === undefined) {
-            // Patch runtimes need the real socket port. The listening listener starts the first registered client build.
+            // Patch runtimes need the real socket port. The listening event publishes the initial build identity.
             return
         }
 
         server.ws.send(runtimeControlEvent, { kind: 'close', reason: 'build replaced' })
-        const { buildId, previousBuildId } = journal.startBuild()
-        if (previousBuildId) {
-            await engine.removeClient(previousBuildId)
-        }
-        await engine.registerClient(buildId)
+        const { buildId } = journal.startBuild()
+        session = { buildId, seq: 0, changedIds: new Set() }
 
         await publishBuildMetadata(buildId, port)
     }
@@ -210,7 +211,9 @@ export async function createMiniDevHost({
     async function publishBuildMetadata(buildId: string, port: number): Promise<void> {
         const info: HmrInfo = {
             buildId: buildId,
-            endpoint: createSocketEndpoint(server, port)
+            endpoint: createSocketEndpoint(server, port),
+            generation: outputGeneration,
+            pages: pages.snapshot()
         }
 
         await dispatchModeAction(hmrMode.reset?.())
@@ -229,8 +232,8 @@ export async function createMiniDevHost({
     /** Reduces one merged source action through the existing authoritative host state. */
     function applyHostAction(action: HostAction): void | Promise<void> {
         switch (action.kind) {
-            case 'publish':
-                return publishUpdates(action.result)
+            case 'change':
+                return announceChanges(action.result)
             case 'error':
                 logMiniError(server.config.logger, `${contract.options.target} HMR update failed`, action.error)
                 return
@@ -259,16 +262,18 @@ export async function createMiniDevHost({
      * Publication alone never prunes history: only the runtime can prove installation, graph propagation, and accept callbacks
      * completed. A rebuild report likewise enters this serialized edge so it cannot rotate the build during an in-flight write.
      */
-    function processReport(report: RuntimeReport): void {
+    function processReport(report: RuntimeReport): void | Promise<void> {
         // Delayed reports from older builds must never prune the live build's cumulative patch history.
         if (!journal.isCurrentBuild(report.buildId)) {
             return
         }
 
         switch (report.kind) {
+            case 'pull':
+                return publishPatch(report)
             case 'startup': {
-                if (!journal.isBaselineCurrent()) {
-                    requestFullBuild('App started after published patches; replacing baseline')
+                if (session.changedIds.size || !journal.isBaselineCurrent()) {
+                    requestFullBuild('App started with an outdated baseline')
                 }
                 return
             }
@@ -293,7 +298,11 @@ export async function createMiniDevHost({
         return dev(
             {
                 ...rolldownOptions,
-                plugins: [rolldownOptions.plugins, createMiniDevOptionsPlugin({ server, hmrMode })]
+                plugins: [
+                    hmrMode.rebuildStrategy === 'on-failure' && pages.plugin,
+                    rolldownOptions.plugins,
+                    createMiniDevOptionsPlugin({ server, hmrMode })
+                ]
             },
             output,
             {
@@ -301,11 +310,16 @@ export async function createMiniDevHost({
                 onHmrUpdates:
                     hmrMode.rebuildStrategy === 'on-failure'
                         ? (result: HmrUpdatesResult) => {
+                              if (!(result instanceof Error) && result.update.type === 'Changed') {
+                                  latestGeneration = result.update.gen
+                              }
                               hmrResults.next(result)
                           }
                         : undefined,
                 // Initial and later complete builds share one admission path; startup merely observes the first OutputAction.
-                onOutput: (result: DevOutputResult) => {
+                onOutput: (result, info) => {
+                    outputGeneration = info?.hmrGeneration ?? 0
+                    latestGeneration = outputGeneration
                     hostActions.next({ kind: 'output', result: result })
                 },
                 rebuildStrategy: hmrMode.rebuildStrategy === 'always' ? 'always' : 'never',
@@ -321,64 +335,57 @@ export async function createMiniDevHost({
         engine.triggerFullBuild()
     }
 
-    /** Selects active updates and publishes their resulting host transaction. */
-    async function publishUpdates(result: HmrUpdates): Promise<void> {
-        /*
-         * This transaction-local array preserves every patch in one pass and permits immediate rebuild dominance. It never escapes
-         * the serialized action. A filter/find/flatMap pipeline would scan a large burst repeatedly and allocate an intermediate.
-         */
-        const patches: PatchUpdate[] = []
-        for (const { clientId, update } of result.updates) {
-            if (!journal.isCurrentBuild(clientId) || update.type === 'Noop') {
-                continue
+    /** A later notice includes every root still waiting for a pull, including changes made offline. */
+    function announceChanges({ updates }: HmrBatch): void {
+        // Keep invalidations in scan order so DevRuntime can advance its generation once per scan.
+        const invalidations: RuntimeChange['invalidations'] = []
+        for (const update of updates) {
+            if (update.type === 'FullReload') {
+                requestFullBuild(update.reason || 'Rolldown FullReload update')
+                return
             }
-
-            if (update.type === 'Patch') {
-                patches.push(update)
-                continue
+            if (update.type === 'Changed' && update.gen > outputGeneration) {
+                for (const id of update.changedIds) {
+                    session.changedIds.add(id)
+                }
+                invalidations.push({ gen: update.gen, staleIds: update.staleIds })
             }
-
-            requestFullBuild(update.reason || `Rolldown ${update.type} update`)
-            return
         }
-
-        await publishPatchBatch(patches)
+        if (invalidations.length) {
+            server.ws.send(runtimeChangeEvent, {
+                buildId: session.buildId,
+                changedIds: [...session.changedIds],
+                invalidations
+            })
+        }
     }
 
-    /** Publishes App/Page styles and patches, then advances Rolldown's delivery frontier. */
-    async function publishPatchBatch(patches: readonly PatchUpdate[]): Promise<void> {
-        if (patches.length === 0) {
+    /** Render against the same graph the App requested. The next notice carries superseded roots forward. */
+    async function publishPatch({ gen, query }: Extract<RuntimeReport, { kind: 'pull' }>): Promise<void> {
+        if (gen !== latestGeneration || !session.changedIds.size) {
             return
         }
-
-        // Another watched edit can start during the batch window. Rolldown temporarily exposes empty import lists for
-        // modules it is rescanning, so wait for the active compilation before projecting styles from the live graph.
+        const response = await engine.renderPatch(query)
+        // Style projection needs resolved imports, including when a second scan overlaps the pull.
         await engine.ensureCurrentBuildFinish()
-        const finalizedPatches = await styles.finalizeUpdate(patches, writeFile)
-
-        // Successfully converted stylesheets are durable before JavaScript delivery; failed CSS is never published.
-        // Delivery must become durable before Rolldown advances: later patches may be generated relative to this batch even if
-        // the runtime has not applied it. PatchJournal retains the unapplied range, so every later publication still bridges the
-        // runtime's older application frontier.
-        await journal.produce(finalizedPatches)
-
-        await commitPublishedBatch(finalizedPatches)
-    }
-
-    /**
-     * Advances Rolldown's published frontier in the same sequence order materialized by cumulative mode delivery.
-     *
-     * Given a batch [5, 6], journal.produce has already made factories [5, 6] durable through the selected mode. This
-     * method then commits payload 5 followed by payload 6. If the runtime observes neither publication before sequence 7, the
-     * next cumulative delivery contains [5, 6, 7], while Rolldown may generate 7 relative to its published sequence 6.
-     */
-    async function commitPublishedBatch(batch: readonly PatchUpdate[]): Promise<void> {
-        // Do not use Promise.all or deduplicate filenames. Multiple sequential payloads may target the same output filename,
-        // and each notification commits one distinct Rolldown payload. Awaiting in order preserves the exact frontier encoded
-        // by PatchUpdate.seq and prevents a later payload from becoming visible to the engine before its predecessor.
-        for (const patch of batch) {
-            await engine.notifyPayloadDelivered(patch.filename)
+        if (gen !== latestGeneration) {
+            return
         }
+        if (response.type === 'Reload') {
+            requestFullBuild(response.reason)
+            return
+        }
+        const seq = session.seq + 1
+        const patch: PatchUpdate = {
+            ...response,
+            seq,
+            filename: `hmr/patch-${seq}.js`,
+            changedIds: [...session.changedIds]
+        }
+        const finalized = await styles.finalizeUpdate([patch], writeFile)
+        session.changedIds.clear()
+        session.seq = seq
+        await journal.produce(finalized)
     }
 }
 

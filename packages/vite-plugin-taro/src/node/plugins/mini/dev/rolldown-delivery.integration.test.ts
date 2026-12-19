@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm'
 import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { createServer } from 'vite'
+import { createTestHmrClient } from '../../../tests/create-test-hmr-client.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import type { PatchUpdate } from './hmr-protocol.ts'
@@ -88,7 +89,8 @@ async function createFixture() {
     // These append-only observations capture actual DevEngine callbacks, with no VPT patch journal or stream adapter.
     const patches: PatchUpdate[] = []
     const failures: unknown[] = []
-    const engine = await dev(options, requireSingleOutput(options), {
+    const client = createTestHmrClient()
+    const engine = await dev({ ...options, plugins: [client.plugin, options.plugins] }, requireSingleOutput(options), {
         rebuildStrategy: 'never',
         watch: { skipWrite: true, watcher: { useDebounce: true } },
         onHmrUpdates(result) {
@@ -96,18 +98,16 @@ async function createFixture() {
                 failures.push(result)
                 return
             }
-            for (const { update } of result.updates) {
-                if (update.type === 'Patch') {
-                    patches.push(update)
-                } else if (update.type !== 'Noop') {
-                    failures.push(update)
-                }
+            if (result.update.type === 'Changed') {
+                void client.pull(engine, result.update).then(
+                    (patch) => patches.push(patch),
+                    (error) => failures.push(error)
+                )
             }
         }
     })
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('delivery-test')
 
     return {
         engine,
@@ -135,41 +135,34 @@ async function createFixture() {
     }
 }
 
-for (const delivery of ['immediate', 'delayed'] as const) {
-    test(`${delivery} delivery notifications do not make independent Rolldown patches cumulative`, async (context) => {
-        const fixture = await createFixture()
-        context.after(fixture.close)
-        const first = await fixture.edit('first', 1)
-        if (delivery === 'immediate') {
-            await fixture.engine.notifyPayloadDelivered(first.filename)
-        }
-        const second = await fixture.edit('second', 1)
-        assert.ok(first.seq < second.seq)
-        assert.notEqual(first.filename, second.filename)
-        assert.doesNotMatch(second.code, /first-generation-1/)
-        assert.equal(first.changedIds.length, 1)
-        assert.equal(second.changedIds.length, 1)
-        assert.notEqual(first.changedIds[0], second.changedIds[0])
+test('native pulls remain incremental and only the journal can replay a missed patch', async (context) => {
+    const fixture = await createFixture()
+    context.after(fixture.close)
+    const first = await fixture.edit('first', 1)
+    const second = await fixture.edit('second', 1)
+    assert.ok(first.seq < second.seq)
+    assert.notEqual(first.filename, second.filename)
+    assert.doesNotMatch(second.code, /first-generation-1/)
+    assert.equal(first.changedIds.length, 1)
+    assert.equal(second.changedIds.length, 1)
+    assert.notEqual(first.changedIds[0], second.changedIds[0])
 
-        // Execute the native registration programs, not just string markers. Replacing patch 1 with patch 2 loses its value.
-        const latestOnly = createBaseline(first.changedIds[0], second.changedIds[0])
-        applyRegistration(latestOnly, second)
-        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
-        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-1')
+    // Execute the native registration programs, not just string markers. Replacing patch 1 with patch 2 loses its value.
+    const latestOnly = createBaseline(first.changedIds[0], second.changedIds[0])
+    applyRegistration(latestOnly, second)
+    assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
+    assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-1')
 
-        const retainedHistory = createBaseline(first.changedIds[0], second.changedIds[0])
-        applyRegistration(retainedHistory, first)
-        applyRegistration(retainedHistory, second)
-        assert.equal(readValue(retainedHistory.loadExports(first.changedIds[0])), 'first-generation-1')
-        assert.equal(readValue(retainedHistory.loadExports(second.changedIds[0])), 'second-generation-1')
+    const retainedHistory = createBaseline(first.changedIds[0], second.changedIds[0])
+    applyRegistration(retainedHistory, first)
+    applyRegistration(retainedHistory, second)
+    assert.equal(readValue(retainedHistory.loadExports(first.changedIds[0])), 'first-generation-1')
+    assert.equal(readValue(retainedHistory.loadExports(second.changedIds[0])), 'second-generation-1')
 
-        // Moving the notification to the latest runtime ACK does not turn the next generation into a history replay either.
-        await fixture.engine.notifyPayloadDelivered(second.filename)
-        const third = await fixture.edit('second', 2)
-        assert.ok(second.seq < third.seq)
-        assert.doesNotMatch(third.code, /first-generation-1/)
-        applyRegistration(latestOnly, third)
-        assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
-        assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-2')
-    })
-}
+    const third = await fixture.edit('second', 2)
+    assert.ok(second.seq < third.seq)
+    assert.doesNotMatch(third.code, /first-generation-1/)
+    applyRegistration(latestOnly, third)
+    assert.equal(readValue(latestOnly.loadExports(first.changedIds[0])), 'first-generation-0')
+    assert.equal(readValue(latestOnly.loadExports(second.changedIds[0])), 'second-generation-2')
+})

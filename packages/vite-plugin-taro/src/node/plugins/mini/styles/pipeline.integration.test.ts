@@ -5,6 +5,7 @@ import test from 'node:test'
 import { type DevEngine, dev } from 'rolldown/experimental'
 import { createServer, normalizePath } from 'vite'
 import { createMiniStyleEntries } from '../../../tests/create-mini-style-entries.ts'
+import { createTestHmrClient } from '../../../tests/create-test-hmr-client.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createMiniViteClientPlugin } from '../dev/create-mini-vite-client-plugin.ts'
@@ -48,8 +49,6 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
     const publishedStyles: string[] = []
     // This mutable edge serializes physical publication exactly like the production host action reducer.
     let publicationWork = Promise.resolve()
-    // DevEngine callbacks run only after assignment and advance the same published frontier as the production host.
-    let engine: DevEngine
     const styles = createMiniStylePlugin(contract, createMiniStyleEntries(appId, [pageId], '.wxss'))
     // This one-shot mutable fault proves a failed atomic writer does not advance the plugin's published stylesheet frontier.
     let writeFailure: Error | undefined
@@ -62,13 +61,10 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         await writeDevelopmentFile(outDir, fileName, wxss)
         publishedStyles.push(wxss)
     }
-    const publish = (result: unknown, results: unknown[], deliveredFileNames: readonly string[]): void => {
+    const publish = (result: unknown, results: unknown[]): void => {
         publicationWork = publicationWork.then(async () => {
             try {
                 await styles.finalizeUpdate([], writeStyle)
-                for (const fileName of deliveredFileNames) {
-                    await engine.notifyPayloadDelivered(fileName)
-                }
                 results.push(result)
             } catch (error) {
                 results.push(error)
@@ -122,7 +118,7 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
     if (!output || Array.isArray(output)) {
         throw new Error('Expected one bundled development output')
     }
-    engine = await dev(rolldownOptions, output, {
+    const engine = await dev(rolldownOptions, output, {
         rebuildStrategy: 'never',
         watch: {
             skipWrite: true,
@@ -133,17 +129,14 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
                 hmrResults.push(result)
                 return
             }
-            const deliveredFileNames = result.updates.flatMap(({ update }) =>
-                update.type === 'Patch' ? [update.filename] : []
-            )
-            publish(result, hmrResults, deliveredFileNames)
+            publish(result, hmrResults)
         },
         onOutput(result) {
             if (result instanceof Error) {
                 outputResults.push(result)
                 return
             }
-            publish(result, outputResults, [])
+            publish(result, outputResults)
         }
     })
 
@@ -155,7 +148,6 @@ test('minifies App/Page CSS, clears removed Page styles, and suppresses identica
         assertGlobalStylesheet(await readFile(globalWxssPath, 'utf8'), '.app{color:#123456}')
         const pageWxssPath = path.join(outDir, 'pages/page-0/index.wxss')
         assert.equal(await readFile(pageWxssPath, 'utf8'), '.page{padding:1rpx}')
-        await engine.registerClient('style-plugin-test')
 
         const colorResultCount = hmrResults.length
         const colorStyleCount = publishedStyles.length
@@ -311,7 +303,8 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
     if (!output || Array.isArray(output)) {
         throw new Error('Expected one bundled development output')
     }
-    engine = await dev(rolldownOptions, output, {
+    const client = createTestHmrClient()
+    engine = await dev({ ...rolldownOptions, plugins: [client.plugin, rolldownOptions.plugins] }, output, {
         rebuildStrategy: 'never',
         watch: {
             // This suite inspects patch factories in memory; only writeStyle needs to materialize the native stylesheet.
@@ -323,13 +316,15 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
                 hmrResults.push(result)
                 return
             }
+            if (result.update.type === 'Noop') {
+                return
+            }
             hmrWork = hmrWork.then(async () => {
                 try {
-                    const patches = result.updates.flatMap(({ update }) => (update.type === 'Patch' ? [update] : []))
-                    const finalized = await styles.finalizeUpdate(patches, writeStyle)
-                    for (const patch of patches) {
-                        await engine.notifyPayloadDelivered(patch.filename)
-                    }
+                    assert.equal(result.update.type, 'Changed')
+                    const patch = await client.pull(engine, result.update)
+                    assert.equal(patch.type, 'Patch')
+                    const finalized = await styles.finalizeUpdate([patch], writeStyle)
                     hmrResults.push({ codes: finalized.map((patch) => patch.code) })
                 } catch (error) {
                     hmrResults.push(error)
@@ -357,7 +352,6 @@ test('respects cssMinify:false while rendering Tailwind CSS and matching patch f
         assert.match(initialWxss, /\.mt-2\b/)
         assert.match(initialWxss, /--color-brand:\s*red/)
         assert.match(initialWxss, /display: inline;/)
-        await engine.registerClient('tailwind-style-hmr-test')
 
         const additionStart = hmrResults.length
         await saveWatchedSource(appId, renderTailwindApplication('mt-2 py-5.5'))
@@ -448,9 +442,7 @@ function isBundledDev(value: unknown): value is BundledDev {
         'getRolldownOptions' in value &&
         typeof value.getRolldownOptions === 'function' &&
         'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
+        typeof value.listen === 'function'
     )
 }
 

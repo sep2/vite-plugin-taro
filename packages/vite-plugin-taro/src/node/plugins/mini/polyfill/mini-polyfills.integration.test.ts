@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,11 +11,13 @@ import { parseSync } from 'rolldown/utils'
 import { build, createServer, normalizePath, type Plugin } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
 import { interpreterServerEvent } from '../../../../runtime/mini/dev/modes/interpreter/interpreter-protocol.ts'
+import { connectPageRuntime } from '../../../tests/connect-page-runtime.ts'
 import { createMemoryBuildProject } from '../../../tests/create-memory-build-project.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { packageRequire } from '../../../utils/packages.ts'
 import vpt from '../../../vpt.ts'
+import type { HmrInfo } from '../dev/hmr-protocol.ts'
 import { classifyMiniModule, miniPolyfillsId, rolldownRuntimeId, vptGlobalBindingId } from '../module/module.ts'
 
 type MiniTarget = 'wx' | 'zfb' | 'tt'
@@ -642,6 +645,11 @@ for (const target of miniTargets) {
         await compileFixture(target, 'devtools', [], async (chunks, root) => {
             const patchesPath = path.join(root, 'dist/hmr/patches.js')
             await waitForPatchSource(patchesPath, 'module.exports')
+            const infoSource = await waitForPatchSource(path.join(root, 'dist/hmr/info.js'), 'buildId')
+            const info: HmrInfo = JSON.parse(infoSource.slice('module.exports = Object.freeze('.length, -');\n'.length))
+            const socket = new WebSocket(info.endpoint, ['vite-hmr'])
+            await once(socket, 'open', { signal: AbortSignal.timeout(5000) })
+            connectPageRuntime(socket, info)
             const runtimes = [false, true].map((restricted) => {
                 const runtime = createAppRuntime(chunks, true, target)
                 if (restricted) {

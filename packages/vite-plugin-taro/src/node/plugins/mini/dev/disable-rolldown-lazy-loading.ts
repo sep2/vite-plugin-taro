@@ -14,19 +14,18 @@ export function disableRolldownLazyLoading(code: string, filename: string): stri
                 member.static ||
                 member.computed ||
                 member.key.type !== 'Identifier' ||
-                member.key.name !== 'loadLazyChunk'
+                member.key.name !== 'importPatch'
             ) {
                 continue
             }
-            // The installed runtime is JavaScript: a class method has a body and a template has a leading quasi.
             const statements = member.value.body!.body
             const statement = statements[0]
             const request = statement?.type === 'ReturnStatement' ? statement.argument : null
             if (
                 statements.length === 1 &&
                 request?.type === 'ImportExpression' &&
-                request.source.type === 'TemplateLiteral' &&
-                request.source.quasis[0]!.value.raw.startsWith('/@vite/lazy?')
+                request.source.type === 'Identifier' &&
+                request.source.name === 'url'
             ) {
                 return (
                     code.slice(0, request.start) +
@@ -36,5 +35,5 @@ export function disableRolldownLazyLoading(code: string, filename: string): stri
             }
         }
     }
-    throw new Error(`Expected DevRuntime.loadLazyChunk() to return an import from /@vite/lazy in ${filename}`)
+    throw new Error(`Expected DevRuntime.importPatch() to import its URL in ${filename}`)
 }

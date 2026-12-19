@@ -6,6 +6,12 @@ import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { DevOptions } from 'rolldown/experimental'
 import { createLogger, createServer } from 'vite'
+import {
+    type RuntimeChange,
+    type RuntimeReport,
+    runtimeChangeEvent,
+    runtimeReportEvent
+} from '../../../../runtime/mini/dev/hmr-protocol.ts'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import type { MiniContract } from '../mini-contract.ts'
@@ -68,9 +74,7 @@ function isBundledDev(value: unknown): value is BundledDev {
         'getRolldownOptions' in value &&
         typeof value.getRolldownOptions === 'function' &&
         'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
+        typeof value.listen === 'function'
     )
 }
 
@@ -108,7 +112,12 @@ test('reduces synthetic engine update variants and unknown host failures without
     // These mutable cells expose the callbacks and current synthetic engine state owned by the redirected DevEngine substitute.
     let hooks: DevHooks | undefined
     let triggerFullBuild: (() => void) | undefined
-    const deliveredFiles: string[] = []
+    // Only the simulated App decides when to pull, so stale, duplicate and offline notices are independently observable.
+    let notification: PromiseWithResolvers<RuntimeChange>
+    const requests: string[] = []
+    const rendering = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    let report: (message: RuntimeReport) => void
     const dev = (_input: unknown, _output: unknown, devOptions: DevOptions) => {
         const onHmrUpdates = devOptions.onHmrUpdates
         const onOutput = devOptions.onOutput
@@ -126,10 +135,16 @@ test('reduces synthetic engine update variants and unknown host failures without
                 Reflect.apply(onOutput, undefined, [{}])
             },
             async ensureCurrentBuildFinish() {},
-            async registerClient() {},
-            async removeClient() {},
-            async notifyPayloadDelivered(fileName: string) {
-                deliveredFiles.push(fileName)
+            async renderPatch(query: string) {
+                requests.push(query)
+                if (query === 'overlap') {
+                    rendering.resolve()
+                    await resume.promise
+                }
+                if (query === 'expired') {
+                    return { type: 'Reload', reason: 'expired generation' }
+                }
+                return { type: 'Patch', code: 'freshPatch()' }
             },
             triggerFullBuild() {
                 triggerFullBuild?.()
@@ -186,12 +201,25 @@ test('reduces synthetic engine update variants and unknown host failures without
     const httpServer = server.httpServer
     assert.ok(httpServer)
     const originalAddress = httpServer.address
+    const originalSocket = server.ws
+    Reflect.set(server, 'ws', {
+        on(event: string, handler: typeof report) {
+            assert.equal(event, runtimeReportEvent)
+            report = handler
+        },
+        send(event: string, change: RuntimeChange) {
+            if (event === runtimeChangeEvent) {
+                notification.resolve(change)
+            }
+        }
+    })
 
     try {
         const host = await createMiniDevHost({
             server: server,
             contract: contract,
             styles: styles,
+            pageComponents: new Set(),
             hmrMode: createDevtoolsHmrMode(runtimeFile)
         })
         const bundledDev = requireBundledDev(server.environments.client.bundledDev)
@@ -240,42 +268,20 @@ test('reduces synthetic engine update variants and unknown host failures without
         assert.ok(activeBuildId)
 
         // A diagnostic in this window signals its admission without relying on the debounce timer's wall-clock duration.
-        // Wait for it before sending FullReload so the stale/Noop-only batch reaches the empty-patch branch independently.
         hooks.onHmrUpdates(new Error('synthetic transient update failure'))
-        hooks.onHmrUpdates({
+        const changed = (gen: number, id: string) => ({
             changedFiles: [],
-            updates: [
-                {
-                    clientId: 'stale-build',
-                    update: {
-                        type: 'Patch',
-                        code: 'stalePatch()',
-                        filename: 'stale.js',
-                        changedIds: ['stale'],
-                        seq: 1
-                    }
-                },
-                {
-                    clientId: activeBuildId,
-                    update: { type: 'Noop' }
-                }
-            ]
+            update: { type: 'Changed', gen, changedIds: [id], staleIds: [id] }
         })
+        hooks.onHmrUpdates({ changedFiles: [], update: { type: 'Noop' } })
+        hooks.onHmrUpdates(changed(0, 'baseline'))
         await updateFailureLogged.promise
 
         // A current non-patch update dominates the batch; even without a Rolldown reason, its type is logged.
         httpServer.address = () => ({ address: '::1', family: 'IPv6', port: 43124 })
         const originalHttps = server.config.server.https
         Reflect.set(server.config.server, 'https', true)
-        hooks.onHmrUpdates({
-            changedFiles: [],
-            updates: [
-                {
-                    clientId: activeBuildId,
-                    update: { type: 'FullReload' }
-                }
-            ]
-        })
+        hooks.onHmrUpdates({ changedFiles: [], update: { type: 'FullReload' } })
         const nextInfo = await waitForFileChange(path.join(outDir, hmrInfoFileName), stringAddressInfo)
         assert.match(infos.join('\n'), /wx full rebuild required: Rolldown FullReload update/)
         const nextBuildId = /"buildId":"([^"]+)"/.exec(nextInfo)?.[1]
@@ -283,27 +289,37 @@ test('reduces synthetic engine update variants and unknown host failures without
         assert.notEqual(nextBuildId, activeBuildId)
         assert.match(nextInfo, /wss:\/\/\[::1\]:43124/)
         Reflect.set(server.config.server, 'https', originalHttps)
+        function announce(gen: number, id: string) {
+            notification = Promise.withResolvers<RuntimeChange>()
+            hooks!.onHmrUpdates(changed(gen, id))
+            return notification.promise
+        }
+
+        await announce(1, 'offline')
+        report!({ kind: 'startup', buildId: nextBuildId })
+        const freshInfo = await waitForFileChange(path.join(outDir, hmrInfoFileName), nextInfo)
+        assert.match(infos.join('\n'), /App started with an outdated baseline/)
+        assert.deepEqual(requests, [])
+        const buildId = /"buildId":"([^"]+)"/.exec(freshInfo)![1]
+        await announce(2, 'first')
+        report!({ kind: 'pull', buildId, gen: 2, query: 'overlap' })
+        await rendering.promise
+        const update = announce(3, 'second')
+        resume.resolve()
+        const newer = await update
+        assert.deepEqual(newer.changedIds, ['first', 'second'])
+        report!({ kind: 'pull', buildId, gen: 2, query: 'outdated' })
+        report!({ kind: 'pull', buildId, gen: 3, query: 'expired' })
+        const recovered = await waitForFileChange(path.join(outDir, hmrInfoFileName), freshInfo)
+        assert.match(infos.join('\n'), /wx full rebuild required: expired generation/)
         styleFailure = Object.freeze({ kind: 'unknown-style-failure' })
-        hooks.onHmrUpdates({
-            changedFiles: [],
-            updates: [
-                {
-                    clientId: nextBuildId,
-                    update: {
-                        type: 'Patch',
-                        code: 'freshPatch()',
-                        filename: 'fresh.js',
-                        changedIds: ['fresh'],
-                        seq: 1
-                    }
-                }
-            ]
-        })
-        // Closing flushes the pending HMR window and drains its publication, including the injected failure.
+        await announce(4, 'fresh')
+        report!({ kind: 'pull', buildId: /"buildId":"([^"]+)"/.exec(recovered)![1], gen: 4, query: 'current' })
         await host.close()
-        assert.match(errors.join('\n'), /wx HMR publish failed with unknown error/)
-        assert.deepEqual(deliveredFiles, [])
+        assert.match(errors.join('\n'), /wx HMR report failed with unknown error/)
+        assert.deepEqual(requests, ['overlap', 'expired', 'current'])
     } finally {
+        Reflect.set(server, 'ws', originalSocket)
         httpServer.address = originalAddress
         await server.close()
     }

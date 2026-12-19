@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
+import { connectPageRuntime } from '../../tests/connect-page-runtime.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
 import { saveWatchedSource } from '../../tests/save-watched-source.ts'
 import { waitForInterpreterPatch } from '../../tests/wait-for-interpreter-patch.ts'
@@ -74,6 +75,7 @@ test('publishes XHS development CSS, native templates, and interpreter updates t
     const socket = new WebSocket(info.endpoint, ['vite-hmr'])
     context.after(() => socket.close())
     await once(socket, 'open', { signal: context.signal })
+    connectPageRuntime(socket, info)
     const [message] = await Promise.all([
         waitForInterpreterPatch(socket, 'XHS generation 1'),
         saveWatchedSource(pagePath, renderPage(1))

@@ -7,8 +7,13 @@ import { renderDevelopmentAppStyle, renderHmrInfo, writeDevelopmentFile } from '
 
 test('renders frozen CommonJS build metadata', () => {
     assert.equal(
-        renderHmrInfo({ buildId: 'build', endpoint: 'ws://localhost/hmr?token=test' }),
-        'module.exports = Object.freeze({"buildId":"build","endpoint":"ws://localhost/hmr?token=test"});\n'
+        renderHmrInfo({
+            buildId: 'build',
+            endpoint: 'ws://localhost/hmr?token=test',
+            generation: 0,
+            pages: { ids: [], nums: [] }
+        }),
+        'module.exports = Object.freeze({"buildId":"build","endpoint":"ws://localhost/hmr?token=test","generation":0,"pages":{"ids":[],"nums":[]}});\n'
     )
 })
 

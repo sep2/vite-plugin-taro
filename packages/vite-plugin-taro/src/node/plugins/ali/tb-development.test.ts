@@ -6,7 +6,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'vite'
-import type { HmrInfo } from '../../../runtime/mini/dev/hmr-protocol.ts'
+import { type HmrInfo, runtimeControlEvent } from '../../../runtime/mini/dev/hmr-protocol.ts'
+import { connectPageRuntime } from '../../tests/connect-page-runtime.ts'
 import { createTestProject } from '../../tests/create-test-project.ts'
 import { saveWatchedSource } from '../../tests/save-watched-source.ts'
 import { sendRuntimeReport } from '../../tests/send-runtime-report.ts'
@@ -63,7 +64,9 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
         const socket = new WebSocket(info.endpoint)
         await once(socket, 'open', { signal: AbortSignal.timeout(5_000) })
         assert.equal(socket.protocol, '')
-        await sendRuntimeReport(server, socket, { kind: 'startup', buildId: info.buildId })
+        const runtime = connectPageRuntime(socket, info)
+        assert.equal(info.pages.ids.length, 1)
+        assert.equal(runtime.isExecuted(info.pages.ids[0]), false)
         // Only the applied frontier changes; each later patch must exclude the acknowledged prefix.
         let appliedSeq = 0
         for (const generation of [1, 2]) {
@@ -78,6 +81,9 @@ test('builds and exchanges Taobao interpreter patches without a WebSocket subpro
             await sendRuntimeReport(server, socket, { kind: 'applied', buildId: info.buildId, seq: appliedSeq })
         }
         assert.equal(await readFile(infoPath, 'utf8'), infoSource)
+        const closed = once(socket, 'close', { signal: AbortSignal.timeout(5000) })
+        server.ws.send(runtimeControlEvent, { kind: 'close', reason: 'host closed' })
+        await closed
     } finally {
         await server.close()
         await rm(root, { recursive: true, force: true })

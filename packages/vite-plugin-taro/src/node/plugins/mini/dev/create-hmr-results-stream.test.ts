@@ -2,40 +2,30 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { DevOptions } from 'rolldown/experimental'
 import { VirtualTimeScheduler } from 'rxjs'
-import { createHmrResultsStream } from './create-hmr-results-stream.ts'
-import type { PatchUpdate } from './hmr-protocol.ts'
+import { createHmrResultsStream, type HmrBatch } from './create-hmr-results-stream.ts'
 
 type HmrUpdatesResult = Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]
 type HmrUpdates = Exclude<HmrUpdatesResult, Error>
 
 const batchMilliseconds = 16
 
-function patch(seq: number): PatchUpdate {
+function result(gen: number, changedFiles: string[]): HmrUpdates {
+    const id = `module-${gen}`
     return {
-        type: 'Patch',
-        code: `patch-${seq}`,
-        filename: `patch-${seq}.js`,
-        changedIds: [`module-${seq}`],
-        seq: seq
-    }
-}
-
-function result(seq: number, changedFiles: string[]): HmrUpdates {
-    return {
-        updates: [{ clientId: 'client', update: patch(seq) }],
-        changedFiles: changedFiles
+        update: { type: 'Changed', gen, changedIds: [id], staleIds: [id] },
+        changedFiles
     }
 }
 
 function createProbe(): Readonly<{
     failures: Error[]
-    publications: HmrUpdates[]
+    publications: HmrBatch[]
     publicationFrames: number[]
     scheduler: VirtualTimeScheduler
     stream: ReturnType<typeof createHmrResultsStream>
 }> {
     // These mutable journals expose stream effects after deterministic virtual-time scheduling.
-    const publications: HmrUpdates[] = []
+    const publications: HmrBatch[] = []
     const publicationFrames: number[] = []
     const failures: Error[] = []
     const scheduler = new VirtualTimeScheduler()
@@ -62,7 +52,7 @@ test('coalesces a 16 ms HMR window without losing callback order', () => {
     scheduler.flush()
 
     assert.deepEqual(
-        publications[0]?.updates.map(({ update }) => (update.type === 'Patch' ? update.seq : undefined)),
+        publications[0]?.updates.map((update) => (update.type === 'Changed' ? update.gen : undefined)),
         [1, 2]
     )
     assert.deepEqual(publications[0]?.changedFiles, ['/src/a.ts', '/src/a.ts', '/src/b.ts'])
@@ -73,16 +63,9 @@ test('coalesces a 16 ms HMR window without losing callback order', () => {
     stream.complete()
 })
 
-test('empty and Noop-only callbacks neither schedule nor publish work', () => {
+test('Noop callbacks neither schedule nor publish work', () => {
     const { failures, publications, scheduler, stream } = createProbe()
-    stream.next({ updates: [], changedFiles: ['/src/empty.ts'] })
-    stream.next({
-        updates: [
-            { clientId: 'client', update: { type: 'Noop' } },
-            { clientId: 'other-client', update: { type: 'Noop' } }
-        ],
-        changedFiles: ['/src/noop.ts']
-    })
+    stream.next({ update: { type: 'Noop' }, changedFiles: ['/src/noop.ts'] })
 
     scheduler.flush()
     stream.complete()
@@ -102,7 +85,7 @@ test('publishes every patch at the first meaningful deadline despite repeated No
         scheduler.schedule(
             () =>
                 stream.next({
-                    updates: [{ clientId: 'client', update: { type: 'Noop' } }],
+                    update: { type: 'Noop' },
                     changedFiles: ['/src/noop.ts']
                 }),
             frame
@@ -117,7 +100,7 @@ test('publishes every patch at the first meaningful deadline despite repeated No
     scheduler.flush()
     assert.equal(scheduler.frame, batchMilliseconds)
     assert.deepEqual(publications, [
-        { updates: [...first.updates, ...second.updates], changedFiles: ['/src/a.ts', '/src/b.ts'] }
+        { updates: [first.update, second.update], changedFiles: ['/src/a.ts', '/src/b.ts'] }
     ])
 
     scheduler.maxFrames = Infinity
@@ -127,36 +110,24 @@ test('publishes every patch at the first meaningful deadline despite repeated No
     assert.deepEqual(failures, [])
 })
 
-test('preserves mixed callbacks containing patches, Noops, and full reloads unchanged', () => {
+test('preserves changes and full reloads in a mixed window', () => {
     const { publications, scheduler, stream } = createProbe()
-    const mixed: HmrUpdates = {
-        updates: [
-            { clientId: 'client', update: { type: 'Noop' } },
-            { clientId: 'client', update: patch(1) }
-        ],
-        changedFiles: ['/src/a.ts']
-    }
-    const reload: HmrUpdates = {
-        updates: [{ clientId: 'client', update: { type: 'FullReload' } }],
-        changedFiles: ['/src/app.config.ts']
-    }
-    stream.next(mixed)
-    scheduler.flush()
-    stream.next(reload)
+    const first = result(1, ['/src/a.ts'])
+    stream.next(first)
+    stream.next({ update: { type: 'Noop' }, changedFiles: [] })
+    stream.next({ update: { type: 'FullReload' }, changedFiles: ['/src/app.config.ts'] })
     scheduler.flush()
     stream.complete()
-
-    assert.deepEqual(publications, [mixed, reload])
+    assert.deepEqual(publications, [
+        { updates: [first.update, { type: 'FullReload' }], changedFiles: ['/src/a.ts', '/src/app.config.ts'] }
+    ])
 })
 
 test('Noop callbacks do not postpone a pending diagnostic', () => {
     const { failures, publications, scheduler, stream } = createProbe()
     const failure = new Error('broken update')
     stream.next(failure)
-    scheduler.schedule(
-        () => stream.next({ updates: [{ clientId: 'client', update: { type: 'Noop' } }], changedFiles: [] }),
-        8
-    )
+    scheduler.schedule(() => stream.next({ update: { type: 'Noop' }, changedFiles: [] }), 8)
 
     // Stop exactly at the error's original deadline to prove no-ops leave diagnostic admission unchanged.
     scheduler.maxFrames = batchMilliseconds
@@ -176,7 +147,7 @@ test('starts a fresh 16 ms window after an idle gap', () => {
 
     assert.deepEqual(
         publications.map(({ updates }) =>
-            updates.map(({ update }) => (update.type === 'Patch' ? update.seq : undefined))
+            updates.map((update) => (update.type === 'Changed' ? update.gen : undefined))
         ),
         [[1], [2]]
     )
@@ -206,7 +177,7 @@ test('flushes sustained traffic in 16 ms windows without losing or reordering pa
     )
     assert.deepEqual(
         publications.flatMap(({ updates }) => updates),
-        updates.flatMap(({ updates }) => updates)
+        updates.map(({ update }) => update)
     )
     assert.deepEqual(
         publications.flatMap(({ changedFiles }) => changedFiles),
@@ -248,7 +219,7 @@ test('flushes a pending window immediately on shutdown after an earlier timed pu
 
     assert.deepEqual(publicationFrames, [batchMilliseconds, 24])
     assert.deepEqual(
-        publications.map(({ updates }) => updates.map(({ update }) => update.type === 'Patch' && update.seq)),
+        publications.map(({ updates }) => updates.map((update) => update.type === 'Changed' && update.gen)),
         [[1, 2, 3, 4], [5]]
     )
     assert.equal(scheduler.frame, 24)
@@ -270,8 +241,7 @@ test('ignores an error-only editor generation and accepts the next healthy updat
 })
 
 test('retains a large successful patch range around a transient failure', () => {
-    // The failed callback itself contributes no factory. Every successful callback still does, so filtering the error must not
-    // create a sequence hole between valid editor generations on either side of it.
+    // Preserve both valid scans even when the editor briefly writes invalid syntax between them.
     const { failures, publications, scheduler, stream } = createProbe()
     const failure = new Error('pressure-window transform failure')
     for (let seq = 1; seq <= 2_500; seq++) {
@@ -291,8 +261,7 @@ test('retains a large successful patch range around a transient failure', () => 
 })
 
 test('retains a large burst in one bounded publication without reordering', () => {
-    // Five thousand callbacks greatly exceed the DevTools fixture. Every factory remains lossless because later callbacks do
-    // not reproduce earlier module generations.
+    // Every scan contributes independent invalidations, even when many saves land inside one window.
     const { failures, publications, scheduler, stream } = createProbe()
     const updateCount = 5_000
     const changedFileCount = 19
@@ -308,10 +277,10 @@ test('retains a large burst in one bounded publication without reordering', () =
         throw new Error('Expected one pressure-test publication')
     }
     assert.equal(publication.updates.length, updateCount)
-    const firstUpdate = publication.updates[0]?.update
-    const lastUpdate = publication.updates.at(-1)?.update
-    assert.equal(firstUpdate?.type === 'Patch' ? firstUpdate.seq : 0, 1)
-    assert.equal(lastUpdate?.type === 'Patch' ? lastUpdate.seq : 0, updateCount)
+    const firstUpdate = publication.updates[0]
+    const lastUpdate = publication.updates.at(-1)
+    assert.equal(firstUpdate?.type === 'Changed' ? firstUpdate.gen : 0, 1)
+    assert.equal(lastUpdate?.type === 'Changed' ? lastUpdate.gen : 0, updateCount)
     assert.deepEqual(failures, [])
     stream.complete()
 })

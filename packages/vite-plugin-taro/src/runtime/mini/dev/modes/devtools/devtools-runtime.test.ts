@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ElementType } from 'react'
 import type { DevRuntime } from 'rolldown/experimental/runtime'
-import { runtimeControlEvent, runtimeReportEvent } from '../../hmr-protocol.ts'
+import { type HmrInfo, runtimeChangeEvent, runtimeControlEvent, runtimeReportEvent } from '../../hmr-protocol.ts'
 import type { MiniSocketTask } from '../../mini-hmr-runtime.ts'
 
 type TestHotContext = Readonly<{
@@ -23,7 +23,7 @@ type TestRuntime = DevRuntime &
     Readonly<{
         createModuleHotContext: (moduleId: string) => TestHotContext
         moduleHotContexts: ReadonlyMap<string, TestHotContext>
-        initialize: (info: { buildId: string; endpoint: string }) => void
+        initialize: (info: HmrInfo) => void
         applyPatches: (payload: { buildId: string; patches: TestPatch[] } | undefined) => void
         resolvePageComponent: (moduleId: string, baseline: ElementType) => ElementType
         sendReport: (data: Record<string, unknown>) => void
@@ -99,7 +99,12 @@ async function createConnectingTestHarness(): Promise<TestHarness> {
     })
 
     const runtime = await importTestRuntime()
-    runtime.initialize({ buildId: 'build', endpoint: 'ws://localhost/hmr' })
+    runtime.initialize({
+        buildId: 'build',
+        endpoint: 'ws://localhost/hmr',
+        generation: 0,
+        pages: { ids: ['unopened'], nums: [3], epoch: 7 }
+    })
     return {
         openSocket() {
             opened = true
@@ -307,6 +312,83 @@ for (const state of ['connecting', 'open'] as const) {
         })
     }
 }
+
+function changeMessage(buildId: string, changedIds: string[]) {
+    return JSON.stringify({
+        type: 'custom',
+        event: runtimeChangeEvent,
+        data: { buildId, changedIds, invalidations: [{ gen: 1, staleIds: changedIds }] }
+    })
+}
+
+test('pulls unopened Pages by session number without executing them', async () => {
+    const { runtime, emitSocketMessage, reports } = await createTestHarness()
+    emitSocketMessage(changeMessage('old', ['unopened']))
+    assert.deepEqual(reports, [])
+    emitSocketMessage(changeMessage('build', ['unopened']))
+    assert.equal(runtime.isExecuted('unopened'), false)
+    assert.equal(runtime.hasFactory('unopened'), false)
+    assert.match(JSON.stringify(reports), /"query":"s=7&g=1&u=bCA&n=\d+"/)
+})
+
+test('pulls executed importers through their accepting boundary using the live graph', async () => {
+    const { runtime, emitSocketMessage, reports } = await createTestHarness()
+    runtime.registerGraph({
+        ids: ['dependency', 'boundary', 'app'],
+        localCount: 3,
+        edges: [[], [0], [1]],
+        nums: [0, 1, 2]
+    })
+    for (const id of ['dependency', 'boundary', 'app']) {
+        runtime.registerModule(id)
+    }
+    runtime.createModuleHotContext('boundary').accept()
+    runtime.registerFactory('dependency', () => {})
+    emitSocketMessage(changeMessage('build', ['dependency']))
+    assert.equal(runtime.hasFactory('dependency'), false)
+    assert.match(JSON.stringify(reports), /"query":"s=7&g=1&u=bAw&e=bBA&n=\d+"/)
+})
+
+test('waits for cumulative delivery when a newer notification invalidates an in-flight factory', async () => {
+    const { runtime, emitSocketMessage, reports, closed } = await createTestHarness()
+    runtime.registerModule('unopened', { exports: { version: 0 } })
+    runtime.createModuleHotContext('unopened').accept()
+    emitSocketMessage(changeMessage('build', ['unopened']))
+    emitSocketMessage(
+        JSON.stringify({
+            type: 'custom',
+            event: runtimeChangeEvent,
+            data: { buildId: 'build', changedIds: ['unopened'], invalidations: [{ gen: 2, staleIds: ['unopened'] }] }
+        })
+    )
+    reports.length = 0
+    const patch = (gen: number): TestPatch => ({
+        seq: gen,
+        changedIds: ['unopened'],
+        factory(client) {
+            client
+                .beginPayload(gen)
+                .registerFactory('unopened', (id) => client.registerModule(id, { exports: { version: gen } }))
+        }
+    })
+    runtime.applyPatches({ buildId: 'build', patches: [patch(1)] })
+    assert.deepEqual(reports, [])
+    assert.deepEqual(closed, [])
+    assert.equal(runtime.loadExports('unopened').version, 0)
+    runtime.applyPatches({ buildId: 'build', patches: [patch(1), patch(2)] })
+    assert.equal(runtime.loadExports('unopened').version, 2)
+    assert.deepEqual(reports, [{ kind: 'applied', buildId: 'build', seq: 2 }])
+})
+
+test('requests a rebuild when the live App cannot accept a changed module', async () => {
+    const { runtime, emitSocketMessage, reports, closed } = await createTestHarness()
+    runtime.registerModule('orphan')
+    emitSocketMessage(changeMessage('build', ['orphan']))
+    assert.deepEqual(reports, [
+        { kind: 'rebuild', buildId: 'build', reason: 'no HMR boundary found for module orphan' }
+    ])
+    assert.equal(closed.length, 1)
+})
 
 test('host-requested shutdown stays quiet through delayed native error and close notifications', async (context) => {
     const warn = context.mock.method(console, 'warn', () => {})
@@ -593,7 +675,12 @@ test('passes the receiving runtime to patch factories and their retained module 
 test('keeps the first App runtime identity when initialize is replayed', async (context) => {
     context.mock.method(console, 'warn', () => {})
     const { messages, runtime } = await createTestHarness()
-    runtime.initialize({ buildId: 'replacement', endpoint: 'ws://replacement/hmr' })
+    runtime.initialize({
+        buildId: 'replacement',
+        endpoint: 'ws://replacement/hmr',
+        generation: 0,
+        pages: { ids: [], nums: [] }
+    })
     registerInitialModule({ runtime, moduleId: 'page', moduleExports: { value: 'old' } })
 
     runtime.applyPatches({

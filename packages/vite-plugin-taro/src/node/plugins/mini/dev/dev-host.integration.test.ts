@@ -9,6 +9,7 @@ import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
 import { createNativeDevRuntime } from '../../../tests/create-native-dev-runtime.ts'
+import { createTestHmrClient } from '../../../tests/create-test-hmr-client.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { sendRuntimeReport } from '../../../tests/send-runtime-report.ts'
@@ -146,6 +147,7 @@ async function startDevFixture(
 
     // Each complete build replaces this fixture-local snapshot; HMR assertions do not need physical runtime bundles.
     let javaScriptOutput: readonly string[] = []
+    const client = createTestHmrClient()
     const createFixtureServer = () =>
         createServer({
             root,
@@ -154,6 +156,7 @@ async function startDevFixture(
             customLogger: logger,
             plugins: [
                 vpt(options),
+                client.plugin,
                 fixturePlugin,
                 {
                     name: 'test:page-capsule-dependency',
@@ -226,6 +229,15 @@ async function startDevFixture(
 
     // Restarts replace the server with fresh plugin instances, just like restarting the Vite process from its config file.
     let server = await createFixtureServer()
+    const listen = async () => {
+        await server.listen()
+        await waitForFile(oldAppStyle, (source) => source.includes('vpt-build:'), maximumWaitAttempts)
+        if (options.hmr?.mode !== 'rebuild') {
+            const info = parseHmrInfo(await readFile(path.join(outDir, hmrInfoFileName), 'utf8'))
+            const socket = await openHmrSocket(info)
+            client.listen(socket)
+        }
+    }
     try {
         assert.equal(await readFile(oldAppStyle, 'utf8'), 'previous App stylesheet')
         assert.equal(await readFile(oldPageShell, 'utf8'), 'previous Page shell')
@@ -234,9 +246,7 @@ async function startDevFixture(
         assert.equal(await readFile(projectConfigPath, 'utf8'), 'previous project config')
         assert.equal(await readFile(projectPrivateConfigPath, 'utf8'), 'previous private config')
         assert.equal((await stat(oldDirectory)).ino, directoryInode, 'Startup must preserve watched directories')
-        await server.listen()
-        // listen() binds before its metadata transaction finishes; the App marker is the completed baseline boundary.
-        await waitForFile(oldAppStyle, (source) => source.includes('vpt-build:'), maximumWaitAttempts)
+        await listen()
         assert.equal(await readExistingFile(oldFile), undefined, 'Initial output must remove obsolete files')
     } catch (error) {
         await server.close()
@@ -255,7 +265,7 @@ async function startDevFixture(
         restart: async () => {
             await server.close()
             server = await createFixtureServer()
-            await server.listen()
+            await listen()
         },
         async sendReport(info, report) {
             const socket = await openHmrSocket(info)
@@ -395,9 +405,7 @@ function isBundledDev(value: unknown): value is BundledDev {
         'getRolldownOptions' in value &&
         typeof value.getRolldownOptions === 'function' &&
         'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
+        typeof value.listen === 'function'
     )
 }
 
@@ -460,6 +468,7 @@ test('rejects a server without Vite bundled development ownership', async (conte
                 server: server,
                 contract: contract,
                 styles: createMiniStylePlugin(contract),
+                pageComponents: new Set(),
                 hmrMode: createDevtoolsHmrMode(runtimeFile)
             }),
         /Vite did not create the Mini Program bundled-development environment/
@@ -813,7 +822,7 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
         await nextScanStarted.promise
         context.mock.timers.runAll()
         resumeScan.resolve()
-        await waitForFile(fixture.patchesPath, (source) => source.includes(firstMarker), maximumWaitAttempts)
+        // The next scan supersedes the first request before the compiler can render it.
         assert.equal(await readFile(outputPath, 'utf8'), originalCss)
 
         await waitForCondition(() => schedule.mock.callCount() >= 2, maximumWaitAttempts)
@@ -823,8 +832,8 @@ test('preserves Page CSS when the next JavaScript scan overlaps patch publicatio
             (source) => source.includes(secondMarker),
             maximumWaitAttempts
         )
-        assert.ok(patchFrontier(patches, 0) >= 2)
-        assert.ok(patches.includes(firstMarker))
+        assert.equal(patchFrontier(patches, 0), 1)
+        assert.ok(!patches.includes(firstMarker))
         assert.equal(await readFile(outputPath, 'utf8'), originalCss)
     } finally {
         resumeScan.resolve()
@@ -1218,7 +1227,6 @@ test('prints physical project paths without compromising later patch publication
     )
 
     assert.match(info.endpoint, /^ws:\/\/127\.0\.0\.1:/)
-    assert.equal(await fixture.bundledDev.triggerBundleRegenerationIfStale(), false)
     fixture.server.printUrls()
     assert.match(stripVTControlCharacters(infos.join('\n')), /Mini Program project.*\.\/dist/)
     // Temporarily vary only the presentation path to exercise root and parent-relative DevTools banners.
@@ -1386,7 +1394,7 @@ test('reports a failed physical patch transaction through the serialized host bo
     await writeFile(hmrDirectory, 'blocks atomic HMR publication')
     await saveWatchedSource(fixture.pagePath, renderPage('physical publication failure'))
     await waitForCondition(
-        () => errors.some((message) => message.includes('[vpt] wx HMR publish failed')),
+        () => errors.some((message) => message.includes('[vpt] wx HMR report failed')),
         maximumWaitAttempts
     )
 

@@ -7,12 +7,10 @@ import { asyncScheduler } from 'rxjs'
 import { createServer } from 'vite'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
-import { createHmrResultsStream } from './create-hmr-results-stream.ts'
+import { createHmrResultsStream, type HmrBatch } from './create-hmr-results-stream.ts'
 import { createHostActions } from './host-actions.ts'
 import type { BundledDev } from './mini-dev-options.ts'
 
-type HmrUpdatesResult = Parameters<NonNullable<DevOptions['onHmrUpdates']>>[0]
-type HmrUpdates = Exclude<HmrUpdatesResult, Error>
 type DevOutputResult = Parameters<NonNullable<DevOptions['onOutput']>>[0]
 type OutputAction = Readonly<{ kind: 'output'; result: DevOutputResult }>
 
@@ -26,7 +24,7 @@ test('adapts a real DevEngine callback into one publication', async () => {
     ])
 
     // These mutable journals prove the adapter receives Rolldown's real callback rather than only synthetic Subject values.
-    const publications: HmrUpdates[] = []
+    const publications: HmrBatch[] = []
     const failures: Error[] = []
     const hmrResults = createHmrResultsStream(
         32,
@@ -63,14 +61,13 @@ test('adapts a real DevEngine callback into one publication', async () => {
     try {
         await engine.run()
         await engine.ensureCurrentBuildFinish()
-        await engine.registerClient('hmr-results-stream-test')
 
         await saveWatchedSource(dependencyId, "export const value = 'updated'\n")
         await waitFor(() => countPatches(publications) >= 1)
 
         assert.deepEqual(
             publications.flatMap(({ updates }) =>
-                updates.flatMap(({ update }) => (update.type === 'Patch' ? [update.seq] : []))
+                updates.flatMap((update) => (update.type === 'Changed' ? [update.gen] : []))
             ),
             [1]
         )
@@ -152,7 +149,7 @@ test('surfaces a real transform failure and accepts a later recovery generation'
 
     // Separate journals prove a transform failure contributes no payload, starts no complete build, and resumes ordinary HMR.
     const failures: Error[] = []
-    const publications: HmrUpdates[] = []
+    const publications: HmrBatch[] = []
     const outputResults: unknown[] = []
     const hmrResults = createHmrResultsStream(
         32,
@@ -193,7 +190,6 @@ test('surfaces a real transform failure and accepts a later recovery generation'
         await engine.run()
         await engine.ensureCurrentBuildFinish()
         await waitForCount(outputResults, 1)
-        await engine.registerClient('hmr-recovery-test')
 
         await saveWatchedSource(dependencyId, 'export const value = ;\n')
         await waitForCount(failures, 1)
@@ -210,7 +206,7 @@ test('surfaces a real transform failure and accepts a later recovery generation'
         assert.equal(outputResults.length, 1)
         assert.deepEqual(
             publications.flatMap(({ updates }) =>
-                updates.flatMap(({ update }) => (update.type === 'Patch' ? [update.seq] : []))
+                updates.flatMap((update) => (update.type === 'Changed' ? [update.gen] : []))
             ),
             [1]
         )
@@ -222,12 +218,9 @@ test('surfaces a real transform failure and accepts a later recovery generation'
     }
 })
 
-function countPatches(results: readonly HmrUpdatesResult[]): number {
+function countPatches(results: readonly HmrBatch[]): number {
     return results.reduce(
-        (count, result) =>
-            result instanceof Error
-                ? count
-                : count + result.updates.filter(({ update }) => update.type === 'Patch').length,
+        (count, result) => count + result.updates.filter((update) => update.type === 'Changed').length,
         0
     )
 }
@@ -246,9 +239,7 @@ function isBundledDev(value: unknown): value is BundledDev {
         'getRolldownOptions' in value &&
         typeof value.getRolldownOptions === 'function' &&
         'listen' in value &&
-        typeof value.listen === 'function' &&
-        'triggerBundleRegenerationIfStale' in value &&
-        typeof value.triggerBundleRegenerationIfStale === 'function'
+        typeof value.listen === 'function'
     )
 }
 

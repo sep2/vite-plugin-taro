@@ -34,6 +34,8 @@ export function createMiniDevelopmentPlugin(
     // Resolve once so plugins, journal effects, entry banners, and runtime bundling cannot disagree about the active mechanism.
     const hmrMode = createMiniHmrMode(contract.options.hmr, contract.runtime)
     const reset = hmrMode.reset?.()
+    // Each Page transform resolves its component once. The output hook only needs these exact compiler identities.
+    const pageComponents = new Set<string>()
 
     /*
      * Vite creates this plugin descriptor before a server or DevEngine exists, then invokes configureServer and closeBundle on
@@ -88,7 +90,8 @@ export function createMiniDevelopmentPlugin(
                         server: server,
                         contract: contract,
                         styles: styles,
-                        hmrMode: hmrMode
+                        hmrMode: hmrMode,
+                        pageComponents
                     })
                 }
             },
@@ -160,6 +163,7 @@ export function createMiniDevelopmentPlugin(
 
                     // Vite returns an absolute source ID; Rolldown's installed factories use root-relative, POSIX IDs.
                     // Passing the absolute path (or Windows separators) makes hasFactory miss and first mount stays stale.
+                    pageComponents.add(component.id)
                     const componentId = normalizePath(path.relative(this.environment.config.root, component.id))
 
                     return injectDevPageComponent({ capsuleCode, componentId, capsuleId })

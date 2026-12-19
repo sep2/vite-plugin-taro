@@ -13,7 +13,7 @@ type PublishPatches = (publication: PatchPublication) => Promise<void>
  * 3. acknowledge(6) retains [7];
  * 4. produce([8]) then publishes [7, 8], exactly the suffix the runtime still needs.
  *
- * The host may advance Rolldown's published frontier immediately after each durable publication, but the journal prunes only
+ * The journal retains each durable publication and prunes only
  * through the runtime's last successful ACK. Published and applied sequences are deliberately distinct: collapsing them would
  * make one missed delivery unrecoverable. The journal owns that gap and build identity while the mode owns representation.
  */
@@ -21,7 +21,7 @@ export class PatchJournal {
     private readonly publishPatches: PublishPatches
 
     /*
-     * This mutable identity is the sole session authority for runtime reports and per-client Rolldown updates. startBuild rotates
+     * This mutable identity is the sole session authority for runtime reports and patch delivery. startBuild rotates
      * it only after a successful complete output reaches the serialized host reducer. Delayed reports retain their original ID
      * and therefore fail isCurrentBuild instead of pruning or rebuilding the new session. An immutable constructor value cannot
      * represent full-build rotation, while deriving identity from patches would leave empty builds without a client ID.
@@ -50,14 +50,13 @@ export class PatchJournal {
         return buildId === this.buildId
     }
 
-    /** Begins a fresh build and returns both sides of the client-session rotation. */
-    startBuild(): Readonly<{ buildId: string; previousBuildId: string | undefined }> {
-        const previousBuildId = this.buildId
+    /** Begins the App's new delivery sequence after a complete build. */
+    startBuild(): Readonly<{ buildId: string }> {
         const buildId = randomUUID()
         this.buildId = buildId
         this.pendingPatches.length = 0
         this.hasPublishedPatches = false
-        return { buildId: buildId, previousBuildId: previousBuildId }
+        return { buildId }
     }
 
     /**

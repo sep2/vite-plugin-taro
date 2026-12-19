@@ -11,8 +11,11 @@ import type { ElementType } from 'react'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import {
     type HmrInfo,
+    type RuntimeChange,
     type RuntimeControlMessage,
     type RuntimeReport,
+    type RuntimeReportData,
+    runtimeChangeEvent,
     runtimeControlEvent,
     runtimeReportEvent
 } from './hmr-protocol.ts'
@@ -36,11 +39,6 @@ export type RuntimePatch = Readonly<{
     /** Stable ids of the changed modules; synchronous application walks the graph from these roots. */
     changedIds: readonly string[]
 }>
-
-type RuntimeReportData =
-    | Readonly<{ kind: 'startup' }>
-    | Readonly<{ kind: 'applied'; seq: number }>
-    | Readonly<{ kind: 'rebuild'; reason: string }>
 
 type HmrUpdate = Readonly<{
     boundaries: readonly string[]
@@ -161,8 +159,6 @@ export class MiniHmrRuntime extends DevRuntime {
     private readonly connectSocket: ConnectMiniSocket
 
     constructor(connectSocket: ConnectMiniSocket) {
-        // The base has no messenger: the engine tracks per-client shipped payloads instead
-        // of executed module ids, so the Mini Program host registers the client session itself.
         super('')
 
         // Generated React Refresh boundaries need this host primitive before any application factory runs.
@@ -310,6 +306,9 @@ export class MiniHmrRuntime extends DevRuntime {
         }
 
         this.session = { buildId: info.buildId, appliedSeq: 0 }
+        this.setOutputGeneration(info.generation)
+        // Expose unopened Pages to encodeHave without executing them or installing dependency rows.
+        this.registerGraph({ ...info.pages, localCount: 0, edges: [] })
 
         const socket = this.connectSocket(info.endpoint)
         const handleDisconnect = (details?: unknown) => {
@@ -338,6 +337,13 @@ export class MiniHmrRuntime extends DevRuntime {
                 data?: unknown
             }>
             if (message.type !== 'custom' || !message.event) return
+            if (message.event === runtimeChangeEvent) {
+                const change = message.data as RuntimeChange
+                if (change.buildId === info.buildId) {
+                    this.requestPatch(change)
+                }
+                return
+            }
             if (message.event === runtimeControlEvent) {
                 const control = message.data as RuntimeControlMessage
                 this.stopSocket(control.reason)
@@ -345,6 +351,26 @@ export class MiniHmrRuntime extends DevRuntime {
             }
             this.onSocketEvent(info, message.event, message.data)
         })
+    }
+
+    /** The live App alone knows the executed importer paths and their accepting boundaries. */
+    private requestPatch({ changedIds, invalidations }: RuntimeChange): void {
+        try {
+            for (const { staleIds, gen } of invalidations) {
+                this.markStale(staleIds, gen)
+            }
+            // Include changed Pages even before first mount; only executed paths propagate to importers.
+            const update = this.computeHmrUpdate(changedIds)
+            // Roots start with the changed modules and grow only along the App's live importer paths.
+            const roots = new Set(changedIds)
+            for (const id of update?.updateSet ?? []) {
+                roots.add(id)
+            }
+            const gen = invalidations[invalidations.length - 1].gen
+            this.sendReport({ kind: 'pull', gen, query: this.encodeHave(roots) })
+        } catch (error) {
+            this.requestRebuild(error, 'patch request failed')
+        }
     }
 
     /** Receives mode-specific Vite custom events after shared control messages have been handled. */
@@ -457,6 +483,12 @@ export class MiniHmrRuntime extends DevRuntime {
                 return true
             }
 
+            // A later socket notice can invalidate a factory before DevTools reads its file. Leave the
+            // journal unacknowledged until the cumulative publication reaches the announced generation.
+            if (this.pushedGen > Math.max(this.appliedGen, this.lastPayloadGen)) {
+                return false
+            }
+
             // Apply once after every factory is registered. React Refresh arms a newly executed module's hot.accept callback
             // in a microtask; applying consecutive patches separately would inspect that intermediate context too early and
             // incorrectly bubble through the accepting capsule as though no HMR boundary existed.
@@ -464,19 +496,24 @@ export class MiniHmrRuntime extends DevRuntime {
 
             // Commit application only after graph propagation and boundary callbacks succeed. A failure leaves the old watermark
             // intact and requests a full rebuild below, so a partially applied batch is never acknowledged as healthy.
+            this.appliedGen = Math.max(this.appliedGen, this.lastPayloadGen)
             session.appliedSeq = nextSeq - 1
             return true
         } catch (error) {
             // An installer may already have replaced some factories and the module registry has no inverse operation. Keep the
             // old application watermark unacknowledged and request a complete build, the only coherent rollback boundary.
             console.warn('[vpt] patch batch failed; apply stopped', error)
-            this.sendReport({ kind: 'rebuild', reason: error instanceof Error ? error.message : String(error) })
-            this.stopSocket('patch application stopped')
+            this.requestRebuild(error, 'patch application stopped')
             return false
         }
     }
 
-    /** Sends one application-frontier or rebuild report through the shared Vite WebSocket. */
+    private requestRebuild(error: unknown, reason: string): void {
+        this.sendReport({ kind: 'rebuild', reason: error instanceof Error ? error.message : String(error) })
+        this.stopSocket(reason)
+    }
+
+    /** Sends a pull request or lifecycle report through the shared Vite WebSocket. */
     private sendReport(data: RuntimeReportData): void {
         const session = this.session
         if (!session) {

@@ -8,6 +8,7 @@ import type { OutputChunk } from 'rolldown'
 import { dev } from 'rolldown/experimental'
 import { DevRuntime } from 'rolldown/experimental/runtime'
 import { normalizePath } from 'vite'
+import { createTestHmrClient } from '../../../tests/create-test-hmr-client.ts'
 import { projectTempDir } from '../../../tests/project-temp-dir.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import type { PatchUpdate } from '../dev/hmr-protocol.ts'
@@ -83,6 +84,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
         }
     })
     // DevEngine callbacks append actual patches and failures; each full output replaces the immutable baseline snapshot.
+    const client = createTestHmrClient()
     const patches: PatchUpdate[] = []
     const failures: unknown[] = []
     let chunks: readonly OutputChunk[] = []
@@ -98,6 +100,7 @@ test('real HMR factories reuse the registered binding without rediscovering the 
                 }
             },
             plugins: [
+                client.plugin,
                 {
                     name: globalPlugin.name,
                     resolveId: globalPlugin.resolveId,
@@ -148,12 +151,11 @@ test('real HMR factories reuse the registered binding without rediscovering the 
                     failures.push(result)
                     return
                 }
-                for (const { update } of result.updates) {
-                    if (update.type === 'Patch') {
-                        patches.push(update)
-                    } else if (update.type !== 'Noop') {
-                        failures.push(update)
-                    }
+                if (result.update.type === 'Changed') {
+                    void client.pull(engine, result.update).then(
+                        (patch) => patches.push(patch),
+                        (error) => failures.push(error)
+                    )
                 }
             }
         }
@@ -161,7 +163,6 @@ test('real HMR factories reuse the registered binding without rediscovering the 
     t.after(() => engine.close())
     await engine.run()
     await engine.ensureCurrentBuildFinish()
-    await engine.registerClient('global-test')
     const main = chunks.find((chunk) => normalizePath(chunk.facadeModuleId ?? '') === normalizePath(entry))
     assert.ok(main)
     const runtimeContexts = ['', 'delete this.globalThis;', 'let globalThis;'].map((setup) => {

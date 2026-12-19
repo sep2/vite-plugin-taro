@@ -4,6 +4,7 @@ import type { DevEngine } from 'rolldown/experimental'
 import type { ViteDevServer } from 'vite'
 import { memoize } from '../../../utils/memoize.ts'
 import { createExactModuleIdFilter } from '../../../utils/modules.ts'
+import { resolveVptRuntime } from '../../../utils/packages.ts'
 import { build, rolldownRuntimePath, viteReporterPlugin } from '../../../utils/vite-rolldown.ts'
 import { vptGlobalOutputPath } from '../module/module.ts'
 import { disableRolldownLazyLoading } from './disable-rolldown-lazy-loading.ts'
@@ -14,7 +15,6 @@ export type BundledDev = {
     _devEngine?: DevEngine
     getRolldownOptions(): Promise<RolldownOptions>
     listen(): Promise<void>
-    triggerBundleRegenerationIfStale(): Promise<boolean>
 }
 
 /**
@@ -137,6 +137,8 @@ const bundleRuntimeSource = memoize(async function bundleRuntimeSource(runtimeFi
     // Keep this build ordinary: a lexical parameter below supplies the shared global to every bundled runtime module.
     const result = await build({
         input: runtimeFile,
+        // Bind the browser byte encoder only inside the bundled runtime, without modifying the App's globals.
+        transform: { inject: { btoa: [resolveVptRuntime('mini/dev/polyfill/encode-binary'), 'encodeBinary'] } },
         resolve: { alias: { 'rolldown/experimental/runtime': rolldownRuntimePath } },
         plugins: [
             {
