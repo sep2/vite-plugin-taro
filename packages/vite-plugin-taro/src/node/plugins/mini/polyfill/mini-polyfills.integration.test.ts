@@ -359,6 +359,11 @@ function createAppRuntime(chunks: readonly NativeFile[], nativeURLs: boolean, ta
 
     return {
         evaluate,
+        reloadPage(fileName: string) {
+            // DevTools runs the native Page entry again while the shared App runtime stays loaded.
+            cache.delete(fileName)
+            evaluate(fileName)
+        },
         read(expression: string): unknown {
             return runInContext(expression, context)
         },
@@ -639,6 +644,30 @@ for (const target of miniTargets) {
         assert.equal(runtime.read('typeof Array.prototype.at'), 'undefined')
     })
 }
+
+test('WX DevTools can re-register the Page shell without a duplicate module warning', async () => {
+    const chunks = await compileFixture('wx', 'devtools', [])
+    const runtime = createAppRuntime(chunks, true, 'wx')
+    runtime.evaluate('app.js')
+    runtime.evaluate('pages/home/index.js')
+    runtime.read('console.warn = message => { throw new Error(message) }')
+    runtime.reloadPage('pages/home/index.js')
+    runtime.reloadPage('pages/home/index.js')
+    assert.deepEqual(runtime.registrations, ['App', 'Page', 'Page', 'Page'])
+
+    // Ordinary modules must still trigger Rolldown's duplicate registration diagnostic.
+    assert.throws(
+        () =>
+            runtime.read(`
+            const runtime = globalThis.__rolldown_runtime__
+            for (const id of ['ordinary', 'ordinary']) {
+                runtime.createModuleHotContext(id)
+                runtime.registerModule(id)
+            }
+        `),
+        /ordinary ran a second time/
+    )
+})
 
 for (const target of miniTargets) {
     test(`${target}: a real React Refresh patch uses the recovered host even with a frozen prototype`, async () => {

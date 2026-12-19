@@ -60,7 +60,7 @@ class MiniHotContext {
     private acceptCallbacks: Array<AcceptCallback | undefined> | undefined
 
     /** Stable module identity and shared sparse index used only when this context accepts. */
-    private readonly moduleId: string
+    readonly moduleId: string
     private readonly acceptingContexts: Map<string, MiniHotContext>
     private readonly disposeCallbacks: Map<string, Array<() => void>>
 
@@ -177,6 +177,11 @@ export class MiniHmrRuntime extends DevRuntime {
         this.disposeModule(moduleId)
         this.moduleHotContexts.delete(moduleId)
         return new MiniHotContext(moduleId, this.moduleHotContexts, this.moduleDisposeCallbacks)
+    }
+
+    /** DevTools re-executes the native shell in place. Its previous hot context is disposed before registerModule. */
+    trackPageShell(hot: MiniHotContext): void {
+        hot.dispose(() => super.removeModuleCache(hot.moduleId))
     }
 
     /** Native listener cleanup runs before the old exports are evicted, including cold-capsule replacement. */

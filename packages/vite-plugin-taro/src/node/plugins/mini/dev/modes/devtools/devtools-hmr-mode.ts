@@ -97,7 +97,8 @@ export function injectPageShellHmr(code: string): { code: string; map: null } {
     return {
         code: code.replace(
             registration,
-            "registerPage('methods' in pageConfig ? pageConfig : __rolldown_runtime__.injectPageHmr(pageConfig))"
+            '__rolldown_runtime__.trackPageShell(import.meta.hot)\n' +
+                "registerPage('methods' in pageConfig ? pageConfig : __rolldown_runtime__.injectPageHmr(pageConfig))"
         ),
         map: null
     }

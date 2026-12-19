@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build, type OutputChunk, type Plugin } from 'rolldown'
 import { injectDevPageComponent } from '../../node/plugins/mini/dev/inject-dev-page-component.ts'
 import { injectPageShellHmr } from '../../node/plugins/mini/dev/modes/devtools/devtools-hmr-mode.ts'
+import { createDevtoolsHmrRuntime } from '../mini/dev/modes/devtools/devtools-runtime.ts'
 
 export type Call = Readonly<{
     name: string
@@ -89,7 +90,7 @@ export async function bundleRuntimeEntry({
         transform: {
             // Standalone CJS entries have no HMR unless a test supplies it or exercises a serve capsule.
             define: {
-                'import.meta.hot': servePageModuleId ? 'globalThis.harness.hot' : 'undefined',
+                'import.meta.hot': servePageModuleId || nativePageHmr ? 'globalThis.harness.hot' : 'undefined',
                 ...defines
             }
         },
@@ -191,6 +192,20 @@ export async function importRuntimeFacade({
         hooks.deregister()
         Reflect.deleteProperty(globalThis, Symbol.for(key))
     }
+}
+
+/** Each native registration gets a new hot context from the same App runtime. */
+export function createPageShellContext(config: unknown): ExecutionContext & {
+    globalThis: { __rolldown_runtime__: ReturnType<typeof createDevtoolsHmrRuntime> }
+} {
+    const runtime = createDevtoolsHmrRuntime(() => assert.fail('Page registration must not open an HMR socket'))
+    const harness = {
+        config,
+        get hot() {
+            return runtime.createModuleHotContext('page-shell')
+        }
+    }
+    return { ...createExecutionContext(harness), globalThis: { harness, __rolldown_runtime__: runtime } }
 }
 
 export function createExecutionContext(harness: unknown): ExecutionContext {

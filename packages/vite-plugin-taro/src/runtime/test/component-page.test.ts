@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { injectPageHmr } from '../mini/dev/modes/devtools/inject-page-hmr.ts'
-import { bundleRuntimeEntry, createExecutionContext, executeRuntimeEntry } from './runtime-entry-test-utils.ts'
+import { bundleRuntimeEntry, createPageShellContext, executeRuntimeEntry } from './runtime-entry-test-utils.ts'
 
 test('Component Page hot registration preserves the definition and lifecycle identities', async (t) => {
     const load = t.mock.fn()
@@ -10,7 +9,6 @@ test('Component Page hot registration preserves the definition and lifecycle ide
         methods: Object.freeze({ onLoad: load }),
         lifetimes: Object.freeze({ attached })
     })
-    const prepare = t.mock.fn(injectPageHmr)
     const register = t.mock.fn()
     const bundle = await bundleRuntimeEntry({
         entry: 'mini/native/page.ts',
@@ -21,12 +19,9 @@ test('Component Page hot registration preserves the definition and lifecycle ide
         defines: {},
         nativePageHmr: true
     })
-    const context = createExecutionContext({ config })
-    const sdk = {
-        ...context,
-        globalThis: { ...context.globalThis, __rolldown_runtime__: { injectPageHmr: prepare } },
-        Component: register
-    }
+    const context = createPageShellContext(config)
+    const prepare = t.mock.method(context.globalThis.__rolldown_runtime__, 'injectPageHmr')
+    const sdk = { ...context, Component: register }
     executeRuntimeEntry(bundle, sdk)
     const page = { data: { count: 7 }, groupUpdates() {} }
     config.methods.onLoad.call(page, { id: 'first' })
@@ -64,13 +59,9 @@ for (const nativePageHmr of [false, true]) {
                         ? { methods: { onLoad: load }, lifetimes: { attached } }
                         : { data: {}, onLoad: load }
                 const register = t.mock.fn()
-                const prepare = t.mock.fn(injectPageHmr)
-                const context = createExecutionContext({ config })
-                executeRuntimeEntry(code, {
-                    ...context,
-                    globalThis: { ...context.globalThis, __rolldown_runtime__: { injectPageHmr: prepare } },
-                    [registration]: register
-                })
+                const context = createPageShellContext(config)
+                const prepare = t.mock.method(context.globalThis.__rolldown_runtime__, 'injectPageHmr')
+                executeRuntimeEntry(code, { ...context, [registration]: register })
                 assert.equal(register.mock.callCount(), 1)
                 assert.equal(prepare.mock.callCount(), nativePageHmr && registration === 'Page' ? 1 : 0)
                 assert.strictEqual(register.mock.calls[0]?.arguments[0], config)

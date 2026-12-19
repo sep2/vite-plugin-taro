@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import test from 'node:test'
 import type { PageInstance } from 'vite-plugin-taro-runtime/runtime/mini'
-import { createDevtoolsHmrRuntime } from '../mini/dev/modes/devtools/devtools-runtime.ts'
 import type { createTemplatePage } from '../mini/template/create-template-page.ts'
 import type { VptPageOptions } from '../mini/vpt/vpt-page-options.d.ts'
 import {
     bundleRuntimeEntry as bundleEntry,
     type Call,
     createExecutionContext,
+    createPageShellContext,
     executeRuntimeEntry,
     recordCall,
     runtimeRoot
@@ -596,11 +596,8 @@ for (const prerender of [false, true]) {
             defines: {},
             nativePageHmr: true
         })
-        const harness = { config }
-        const runtime = createDevtoolsHmrRuntime(() => assert.fail('Page registration must not open an HMR socket'))
         const context = {
-            ...createExecutionContext(harness),
-            globalThis: { harness, __rolldown_runtime__: runtime },
+            ...createPageShellContext(config),
             Page(value: unknown) {
                 assert.strictEqual(value, config, 'the shell must register the exact exported capsule config')
                 registrations.push(config)
