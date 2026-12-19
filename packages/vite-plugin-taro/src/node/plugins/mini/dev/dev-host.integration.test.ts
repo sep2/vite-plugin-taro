@@ -200,7 +200,12 @@ async function startDevFixture(
                             )
                             assert.ok(page.moduleIds.includes(normalizePath(pagePath)))
                             assert.ok(page.moduleIds.includes(`${miniPageCapsuleId}?route=pages%2Fhome%2Findex`))
-                            assert.match(page.code, /resolvePageComponent\([`"']src\/pages\/home\/index\.tsx[`"']/)
+                            const registered = /registerModule\([`"']([^`"']*pages\/home\/index\.tsx)[`"']/.exec(
+                                page.code
+                            )
+                            assert.ok(registered)
+                            const lookup = /resolvePageComponent\([`"']([^`"']+)[`"']/.exec(page.code)
+                            assert.equal(lookup?.[1], registered[1])
                             assert.ok(bundle['app.js'])
                             assert.ok(bundle['pages/home/index.js'])
                             javaScriptOutput = Object.values(bundle).flatMap((item) =>
@@ -560,6 +565,37 @@ test('emits ES2018 chunks and patches for dependencies with colliding class name
     parser.parse(patch)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), info)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
+})
+
+test('shares the unopened Page ID across capsule lookup, metadata and patches under a custom compiler cwd', async (context) => {
+    const fixture = await startDevFixture(
+        createLogger('silent'),
+        '127.0.0.1',
+        createOptions(),
+        'capsule',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        {
+            name: 'test:compiler-cwd',
+            config(config) {
+                assert.ok(config.root)
+                return { build: { rolldownOptions: { cwd: path.join(config.root, 'src') } } }
+            }
+        }
+    )
+    context.after(fixture.close)
+    const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
+    assert.deepEqual(info.pages.ids, ['pages/home/index.tsx'])
+    const capsule = await readFile(path.join(fixture.outDir, pageCapsuleFileName), 'utf8')
+    const lookup = /resolvePageComponent\([`"']([^`"']+)[`"']/.exec(capsule)
+    assert.equal(lookup?.[1], info.pages.ids[0])
+
+    const marker = 'updated before first mount'
+    await saveWatchedSource(fixture.pagePath, renderPage(marker))
+    const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
+    assert.ok(patches.includes(`registerFactory(${JSON.stringify(info.pages.ids[0])},`))
 })
 
 test('patches a bundled utility without rewriting its Page capsule or rotating the App', async (context) => {

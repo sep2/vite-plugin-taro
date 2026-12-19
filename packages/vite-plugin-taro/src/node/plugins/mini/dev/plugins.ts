@@ -36,6 +36,8 @@ export function createMiniDevelopmentPlugin(
     const reset = hmrMode.reset?.()
     // Each Page transform resolves its component once. The output hook only needs these exact compiler identities.
     const pageComponents = new Set<string>()
+    // Capture the compiler's normalized cwd before Page transforms so lookup IDs match Rolldown's factory IDs.
+    let compilerCwd: string
 
     /*
      * Vite creates this plugin descriptor before a server or DevEngine exists, then invokes configureServer and closeBundle on
@@ -54,6 +56,10 @@ export function createMiniDevelopmentPlugin(
             // The physical Mini Program DevEngine is a client build. Environment scoping gives its host exactly one
             // generate/close lifecycle instead of admitting hooks from Vite's unrelated SSR environment.
             applyToEnvironment: isClientEnvironment,
+
+            buildStart({ cwd }) {
+                compilerCwd = cwd
+            },
 
             config() {
                 return {
@@ -161,10 +167,8 @@ export function createMiniDevelopmentPlugin(
                         throw new Error(`Failed to resolve Page component imported by ${capsuleId}`)
                     }
 
-                    // Vite returns an absolute source ID; Rolldown's installed factories use root-relative, POSIX IDs.
-                    // Passing the absolute path (or Windows separators) makes hasFactory miss and first mount stays stale.
                     pageComponents.add(component.id)
-                    const componentId = normalizePath(path.relative(this.environment.config.root, component.id))
+                    const componentId = normalizePath(path.relative(compilerCwd, component.id))
 
                     return injectDevPageComponent({ capsuleCode, componentId, capsuleId })
                 }
