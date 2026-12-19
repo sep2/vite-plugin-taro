@@ -1,19 +1,32 @@
 import assert from 'node:assert/strict'
-import { parseSync } from 'vite'
+import type { Argument, Program } from '@oxc-project/types'
 
 /**
- * Rolldown assigns session numbers in the full output, not in getModuleInfo(). Read just the
- * compiler's registration before chunk lowering. Never evaluate generated application code.
+ * Rolldown exposes session numbers in the initial chunk's top-level graph registration.
+ * Patch factories can contain their own calls, so inspect only direct statements before lowering.
  */
-export function readModuleNumbers(code: string) {
-    const start = code.indexOf('__rolldown_runtime__.registerGraph(')
-    // Select the complete call even when the graph itself spans multiple lines.
-    const end = code.indexOf(');\n', start)
-    const { program } = parseSync('graph.js', code.slice(start, end + 1))
-    const statement = program.body[0]
-    assert(statement.type === 'ExpressionStatement' && statement.expression.type === 'CallExpression')
-    const graph = statement.expression.arguments[0]
-    assert(graph.type === 'ObjectExpression')
+export function readModuleNumbers(program: Program) {
+    for (const statement of program.body) {
+        if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'CallExpression') {
+            continue
+        }
+        const { callee } = statement.expression
+        if (
+            callee.type === 'MemberExpression' &&
+            !callee.computed &&
+            callee.object.type === 'Identifier' &&
+            callee.object.name === '__rolldown_runtime__' &&
+            callee.property.type === 'Identifier' &&
+            callee.property.name === 'registerGraph'
+        ) {
+            return readGraphNumbers(statement.expression.arguments[0])
+        }
+    }
+    return undefined
+}
+
+function readGraphNumbers(graph: Argument) {
+    assert(graph?.type === 'ObjectExpression')
     const { properties } = graph
     function field(name: string) {
         const property = properties.find(

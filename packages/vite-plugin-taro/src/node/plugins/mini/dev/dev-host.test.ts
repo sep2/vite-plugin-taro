@@ -16,6 +16,7 @@ import { createMemoryTestProject } from '../../../tests/create-memory-test-proje
 import { resolveVptRuntime } from '../../../utils/packages.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
+import { createPageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import { hmrEndpointPath } from './hmr-protocol.ts'
 import type { BundledDev } from './mini-dev-options.ts'
@@ -219,6 +220,7 @@ test('reduces synthetic engine update variants and unknown host failures without
             server: server,
             contract: contract,
             styles: styles,
+            pages: createPageCapsuleHmr(),
             hmrMode: createDevtoolsHmrMode(runtimeFile)
         })
         const bundledDev = requireBundledDev(server.environments.client.bundledDev)

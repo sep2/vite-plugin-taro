@@ -5,6 +5,7 @@ import { DevRuntime } from 'rolldown/experimental/runtime'
 import { type RuntimeChange, runtimeChangeEvent, runtimeReportEvent } from '../../runtime/mini/dev/hmr-protocol.ts'
 import type { PatchUpdate } from '../plugins/mini/dev/hmr-protocol.ts'
 import { readModuleNumbers } from '../plugins/mini/dev/read-module-numbers.ts'
+import { parseMiniChunk } from '../plugins/mini/render/parse-mini-chunk.ts'
 
 /** A fixture client with all baseline modules loaded, for compiler and transport tests without native shells. */
 export function createTestHmrClient() {
@@ -19,11 +20,11 @@ export function createTestHmrClient() {
         },
         renderChunk: {
             order: 'pre',
-            handler(code) {
-                if (!code.includes('__rolldown_runtime__.registerGraph(')) {
+            handler(code, chunk) {
+                const graph = readModuleNumbers(parseMiniChunk(code, chunk.fileName))
+                if (!graph) {
                     return
                 }
-                const graph = readModuleNumbers(code)
                 runtime.registerGraph({ ...graph, localCount: 0, edges: [] })
                 for (const id of graph.ids) {
                     if (!runtime.isExecuted(id)) {

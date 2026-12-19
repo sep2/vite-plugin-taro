@@ -12,6 +12,10 @@ import { createMiniStylePlugin } from '../styles/plugins.ts'
 import { createPageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { createMiniDevelopmentPlugin, removeDevelopmentAppStyle } from './plugins.ts'
 
+function developmentPlugins(contract: MiniContract) {
+    return createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract), createPageCapsuleHmr())
+}
+
 const runtimeModules = {
     devtoolsHmrRuntime: '/runtime/devtools-hmr.ts',
     interpreterHmrRuntime: '/runtime/interpreter-hmr.ts'
@@ -50,7 +54,7 @@ test('preserves physical outputs and composes the selected mode across developme
     const config = await resolveConfig(
         {
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
+            plugins: developmentPlugins(contract)
         },
         'serve'
     )
@@ -70,7 +74,7 @@ test('composes rebuild mode without patch transforms', async () => {
     const config = await resolveConfig(
         {
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(rebuildContract, createMiniStylePlugin(rebuildContract))
+            plugins: developmentPlugins(rebuildContract)
         },
         'serve'
     )
@@ -83,7 +87,7 @@ test('does not inject Page HMR into a build run in development mode', async () =
         {
             configFile: false,
             mode: 'development',
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
+            plugins: developmentPlugins(contract)
         },
         'build'
     )
@@ -133,7 +137,7 @@ test('cleans the first written output using resolved App metadata and preserves 
         {
             root,
             configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract)),
+            plugins: developmentPlugins(contract),
             build: { outDir: 'dist' }
         },
         'serve'

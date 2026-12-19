@@ -37,7 +37,6 @@ import { isReferenceIdentifier, ScopeTracker, walk } from 'oxc-walker'
 import type { ExistingRawSourceMap } from 'rolldown'
 import type { Rolldown } from 'vite'
 import { parseSync } from 'vite'
-import type { AstTransformResult } from '../../../utils/transform.ts'
 import { RolldownMagicString } from '../../../utils/vite-rolldown.ts'
 import {
     relativePhysicalChunkReference,
@@ -45,6 +44,7 @@ import {
     resolvePhysicalChunkReference
 } from '../module/chunk-path.ts'
 import { classifyMiniModule, miniBootstrapId, vptGlobalOutputPath } from '../module/module.ts'
+import { parseMiniChunk, type RenderedMiniChunk } from './parse-mini-chunk.ts'
 
 type ImportBinding = Readonly<{
     imported: string | null
@@ -111,15 +111,10 @@ export function renderNative({
     getPhysicalChunkId: (chunk: Rolldown.RenderedChunk | string) => string
     pageLoader?: string
     sourcemap: boolean
-}): AstTransformResult {
-    const parsed = parseSync(chunk.fileName, code)
-    if (parsed.errors.length > 0) {
-        const diagnostics = parsed.errors.map((error) => error.message).join('; ')
-        throw new Error(`Failed to parse ${chunk.fileName} with Oxc: ${diagnostics}`)
-    }
-
+}): RenderedMiniChunk {
+    const program = parseMiniChunk(code, chunk.fileName)
     // Resolve scopes, helper names, and capsule identities before creating the local source editor.
-    const model = analyzeNativeModule(parsed.program, chunk, chunks, getPhysicalChunkId, pageLoader)
+    const model = analyzeNativeModule(program, chunk, chunks, getPhysicalChunkId, pageLoader)
     const editor = new RolldownMagicString(code, { filename: chunk.fileName })
 
     // Expression edits split untouched source ranges first. Declaration replacement runs afterwards because MagicString must
@@ -141,6 +136,7 @@ export function renderNative({
     }
 
     return {
+        sourceProgram: program,
         code: editor.toString(),
         map: sourcemap ? createSourceMap(editor, chunk.fileName) : null
     }

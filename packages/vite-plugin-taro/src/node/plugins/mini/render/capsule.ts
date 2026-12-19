@@ -1,6 +1,6 @@
 import type { Rolldown } from 'vite'
-import type { AstTransformResult } from '../../../utils/transform.ts'
 import { resolveLogicalChunkReference } from '../module/chunk-path.ts'
+import type { RenderedMiniChunk } from './parse-mini-chunk.ts'
 import { type SystemJsReferenceKind, transformSystemJs } from './system-js/system-js.ts'
 
 /**
@@ -36,7 +36,7 @@ import { type SystemJsReferenceKind, transformSystemJs } from './system-js/syste
  * partial or semantically incorrect capsule. Source maps remain optional because Mini Program development output deliberately disables
  * them on this startup-critical path.
  */
-export function renderCapsule(code: string, chunk: Rolldown.RenderedChunk, sourcemap: boolean): AstTransformResult {
+export function renderCapsule(code: string, chunk: Rolldown.RenderedChunk, sourcemap: boolean): RenderedMiniChunk {
     return transformSystemJs({
         code,
         filename: chunk.fileName,

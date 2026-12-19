@@ -13,6 +13,7 @@ import { miniAppCapsuleId, rolldownRuntimeId } from '../module/module.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { createMiniViteClientPlugin } from './create-mini-vite-client-plugin.ts'
+import type { PageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { createMiniDevHost, type MiniDevHost } from './dev-host.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import { createMiniHmrMode } from './hmr-mode.ts'
@@ -28,7 +29,8 @@ import { createMiniReactRefreshTransforms } from './react-refresh.ts'
  */
 export function createMiniDevelopmentPlugin(
     contract: MiniContract,
-    styles: Pick<MiniStyleService, 'finalizeUpdate'>
+    styles: Pick<MiniStyleService, 'finalizeUpdate'>,
+    pages: Pick<PageCapsuleHmr, 'plugin' | 'snapshot'>
 ): PluginOption[] {
     // Resolve once so plugins, journal effects, entry banners, and runtime bundling cannot disagree about the active mechanism.
     const hmrMode = createMiniHmrMode(contract.options.hmr, contract.runtime)
@@ -87,6 +89,7 @@ export function createMiniDevelopmentPlugin(
                         server: server,
                         contract: contract,
                         styles: styles,
+                        pages,
                         hmrMode
                     })
                 }

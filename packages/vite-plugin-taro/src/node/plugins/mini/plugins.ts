@@ -3,6 +3,7 @@ import { esTarget } from '../../utils/constant.ts'
 import { createExactModuleIdFilter } from '../../utils/modules.ts'
 import { packageRequire, resolveTaroRuntime } from '../../utils/packages.ts'
 import type { AstTransformResult } from '../../utils/transform.ts'
+import { createPageCapsuleHmr, type PageCapsuleHmr } from './dev/create-page-capsule-hmr.ts'
 import { createMiniDevelopmentPlugin } from './dev/plugins.ts'
 import { createMiniGlobalPlugin } from './global/create-mini-global-plugin.ts'
 import type { MiniContract } from './mini-contract.ts'
@@ -38,15 +39,16 @@ export function createMiniTargetPlugins(contract: MiniContract): PluginOption[] 
     const resolver = createMiniResolver(contract)
     const placer = createMiniPlacementPlugin(contract.automaticSubpackages, resolver.pages)
     const styles = createMiniStylePlugin(contract)
+    const pageHmr = createPageCapsuleHmr()
 
     return [
         placer,
         styles,
-        createMiniPlugin(contract, placer, styles, resolver),
+        createMiniPlugin(contract, placer, styles, resolver, pageHmr),
         createMiniNativeComponentPlugin(),
         createMiniPolyfillPlugin(contract),
         createMiniGlobalPlugin(placer),
-        createMiniDevelopmentPlugin(contract, styles),
+        createMiniDevelopmentPlugin(contract, styles, pageHmr),
         createMiniWatchPlugin(contract),
         createMiniOverridePlugin(contract)
     ]
@@ -57,7 +59,8 @@ function createMiniPlugin(
     contract: MiniContract,
     placer: MiniPlacementPlugin,
     styles: Pick<MiniStylePlugin, 'bindEntries'>,
-    resolver: ReturnType<typeof createMiniResolver>
+    resolver: ReturnType<typeof createMiniResolver>,
+    pageHmr: Pick<PageCapsuleHmr, 'collect'>
 ): Plugin {
     return {
         name: 'vpt:mini',
@@ -156,29 +159,22 @@ function createMiniPlugin(
         renderChunk: {
             order: 'post',
             handler(code, chunk, outputOptions, meta): AstTransformResult {
-                // The placement plugin runs first and has already created immutable placement from this complete chunk graph.
-
                 const kind = classifyMiniModule(chunk)
                 const sourcemap = Boolean(outputOptions.sourcemap)
+                const rendered =
+                    kind === 'entry-capsule' || kind === 'normal-capsule'
+                        ? renderCapsule(code, chunk, sourcemap)
+                        : renderNative({
+                              code,
+                              chunk,
+                              chunks: meta.chunks,
+                              getPhysicalChunkId: placer.getPhysicalChunkId,
+                              pageLoader: resolver.getPageLoader(chunk.facadeModuleId),
+                              sourcemap
+                          })
 
-                switch (kind) {
-                    case 'entry-capsule':
-                    case 'normal-capsule': {
-                        return renderCapsule(code, chunk, sourcemap)
-                    }
-                    case 'native':
-                    case 'amphibious': {
-                        // Native and amphibious modules share the CommonJS renderer.
-                        return renderNative({
-                            code,
-                            chunk,
-                            chunks: meta.chunks,
-                            getPhysicalChunkId: placer.getPhysicalChunkId,
-                            pageLoader: resolver.getPageLoader(chunk.facadeModuleId),
-                            sourcemap
-                        })
-                    }
-                }
+                pageHmr.collect(chunk, rendered.sourceProgram)
+                return { code: rendered.code, map: rendered.map }
             }
         },
 

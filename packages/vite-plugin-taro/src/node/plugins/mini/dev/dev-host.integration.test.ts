@@ -20,6 +20,7 @@ import vpt from '../../../vpt.ts'
 import type { MiniContract } from '../mini-contract.ts'
 import { miniAppCapsuleId, miniPageCapsuleId } from '../module/module.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
+import { createPageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { createMiniDevHost } from './dev-host.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import type { HmrInfo, RuntimeReport } from './hmr-protocol.ts'
@@ -479,6 +480,7 @@ test('rejects a server without Vite bundled development ownership', async (conte
                 server: server,
                 contract: contract,
                 styles: createMiniStylePlugin(contract),
+                pages: createPageCapsuleHmr(),
                 hmrMode: createDevtoolsHmrMode(runtimeFile)
             }),
         /Vite did not create the Mini Program bundled-development environment/

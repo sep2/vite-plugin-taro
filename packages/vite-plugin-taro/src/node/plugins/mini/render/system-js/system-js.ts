@@ -14,8 +14,8 @@ import type {
 } from '@oxc-project/types'
 import { isReferenceIdentifier, walk } from 'oxc-walker'
 import type { ExistingRawSourceMap } from 'rolldown'
-import { parseSync } from 'vite'
 import { RolldownMagicString } from '../../../../utils/vite-rolldown.ts'
+import { parseMiniChunk, type RenderedMiniChunk } from '../parse-mini-chunk.ts'
 
 export type SystemJsOutputFormat = 'system-register' | 'commonjs-registration'
 export type SystemJsReferenceKind = 'static' | 'dynamic'
@@ -28,11 +28,6 @@ export type TransformSystemJsOptions = Readonly<{
     sourcemap: boolean
     /** Converts physical Rolldown references into the logical IDs used by the Mini capsule registry. */
     resolveReference(reference: string, kind: SystemJsReferenceKind): string
-}>
-
-export type TransformSystemJsResult = Readonly<{
-    code: string
-    map: ExistingRawSourceMap | null
 }>
 
 type LexicalBinding = Readonly<{ end: number; immutable: boolean }>
@@ -69,14 +64,9 @@ type ModuleModel = Readonly<{
 }>
 
 /** Transform one normalized ES chunk while retaining its source locations. */
-export function transformSystemJs(options: TransformSystemJsOptions): TransformSystemJsResult {
-    const parseResult = parseSync(options.filename, options.code)
-    if (parseResult.errors.length > 0) {
-        const diagnostics = parseResult.errors.map((error) => error.message).join('; ')
-        throw new Error(`Failed to parse ${options.filename} with Oxc: ${diagnostics}`)
-    }
-
-    const model = analyzeModule(parseResult.program, options.filename)
+export function transformSystemJs(options: TransformSystemJsOptions): RenderedMiniChunk {
+    const program = parseMiniChunk(options.code, options.filename)
+    const model = analyzeModule(program, options.filename)
     const editor = new RolldownMagicString(options.code, { filename: options.filename })
     const bindings = createModuleBindings(editor, model)
     rewriteModule(editor, model, options, bindings)
@@ -84,6 +74,7 @@ export function transformSystemJs(options: TransformSystemJsOptions): TransformS
     assembleRegistration(editor, model.functions, shell, options.code.length)
 
     return {
+        sourceProgram: program,
         code: editor.toString(),
         map: options.sourcemap ? createSourceMap(editor, options.filename) : null
     }
