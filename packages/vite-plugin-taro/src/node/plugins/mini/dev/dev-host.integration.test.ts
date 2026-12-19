@@ -8,6 +8,7 @@ import { asyncScheduler } from 'rxjs'
 import Sval from 'sval'
 import { createLogger, createServer, type Logger, normalizePath, type Plugin, type ViteDevServer } from 'vite'
 import type { VptOptions } from '../../../../options.ts'
+import { connectPageRuntime } from '../../../tests/connect-page-runtime.ts'
 import { createNativeDevRuntime } from '../../../tests/create-native-dev-runtime.ts'
 import { createTestHmrClient } from '../../../tests/create-test-hmr-client.ts'
 import { createTestProject } from '../../../tests/create-test-project.ts'
@@ -98,7 +99,8 @@ async function startDevFixture(
     initialSources?: Readonly<Record<string, string>>,
     cssCodeSplit?: boolean,
     watchPageFromCapsule?: boolean,
-    fixturePlugin?: Plugin
+    fixturePlugin?: Plugin,
+    connect?: typeof connectPageRuntime
 ): Promise<DevFixture> {
     const persistedBundleFiles = bundleOutput === 'capsule' ? [pageCapsuleFileName] : []
     const root = await createTestProject('dev-host-')
@@ -147,7 +149,7 @@ async function startDevFixture(
 
     // Each complete build replaces this fixture-local snapshot; HMR assertions do not need physical runtime bundles.
     let javaScriptOutput: readonly string[] = []
-    const client = createTestHmrClient()
+    const client = connect ? { listen: connect, plugin: undefined } : createTestHmrClient()
     const createFixtureServer = () =>
         createServer({
             root,
@@ -200,12 +202,16 @@ async function startDevFixture(
                             )
                             assert.ok(page.moduleIds.includes(normalizePath(pagePath)))
                             assert.ok(page.moduleIds.includes(`${miniPageCapsuleId}?route=pages%2Fhome%2Findex`))
-                            const registered = /registerModule\([`"']([^`"']*pages\/home\/index\.tsx)[`"']/.exec(
-                                page.code
-                            )
-                            assert.ok(registered)
-                            const lookup = /resolvePageComponent\([`"']([^`"']+)[`"']/.exec(page.code)
-                            assert.equal(lookup?.[1], registered[1])
+                            if (options.hmr?.mode === 'rebuild') {
+                                assert.doesNotMatch(page.code, /resolvePageComponent\(/)
+                            } else {
+                                const registered = /registerModule\([`"']([^`"']*pages\/home\/index\.tsx)[`"']/.exec(
+                                    page.code
+                                )
+                                assert.ok(registered)
+                                const lookup = /resolvePageComponent\([`"']([^`"']+)[`"']/.exec(page.code)
+                                assert.equal(lookup?.[1], registered[1])
+                            }
                             assert.ok(bundle['app.js'])
                             assert.ok(bundle['pages/home/index.js'])
                             javaScriptOutput = Object.values(bundle).flatMap((item) =>
@@ -240,7 +246,7 @@ async function startDevFixture(
         if (options.hmr?.mode !== 'rebuild') {
             const info = parseHmrInfo(await readFile(path.join(outDir, hmrInfoFileName), 'utf8'))
             const socket = await openHmrSocket(info)
-            client.listen(socket)
+            client.listen(socket, info)
         }
     }
     try {
@@ -473,7 +479,6 @@ test('rejects a server without Vite bundled development ownership', async (conte
                 server: server,
                 contract: contract,
                 styles: createMiniStylePlugin(contract),
-                pageComponents: new Set(),
                 hmrMode: createDevtoolsHmrMode(runtimeFile)
             }),
         /Vite did not create the Mini Program bundled-development environment/
@@ -567,35 +572,58 @@ test('emits ES2018 chunks and patches for dependencies with colliding class name
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
 })
 
-test('shares the unopened Page ID across capsule lookup, metadata and patches under a custom compiler cwd', async (context) => {
+test('uses the acknowledged Page patch on first mount under a custom compiler cwd', async (context) => {
     const fixture = await startDevFixture(
         createLogger('silent'),
         '127.0.0.1',
-        createOptions(),
-        'capsule',
+        { ...createOptions(), pages: [{ path: 'pages/home/index' }, { path: 'pages/other/index' }] },
+        'disk',
         undefined,
-        undefined,
+        {
+            'src/pages/other/index.tsx': renderPage('other page'),
+            'src/pages/other/suffix.ts': 'export const suffix = ""'
+        },
         undefined,
         undefined,
         {
             name: 'test:compiler-cwd',
+            // Render the component passed to the template host at the point where Taro captures it.
+            transform(_code, id) {
+                if (id === resolveVptRuntime('mini/template/create-template-page')) {
+                    return 'export function createTemplatePage(component) { return component().props.children }'
+                }
+            },
             config(config) {
                 assert.ok(config.root)
                 return { build: { rolldownOptions: { cwd: path.join(config.root, 'src') } } }
             }
-        }
+        },
+        connectPageRuntime
     )
     context.after(fixture.close)
     const info = parseHmrInfo(await readFile(fixture.infoPath, 'utf8'))
-    assert.deepEqual(info.pages.ids, ['pages/home/index.tsx'])
-    const capsule = await readFile(path.join(fixture.outDir, pageCapsuleFileName), 'utf8')
-    const lookup = /resolvePageComponent\([`"']([^`"']+)[`"']/.exec(capsule)
-    assert.equal(lookup?.[1], info.pages.ids[0])
+    const home = 'pages/home/index.tsx'
+    assert.deepEqual(info.pages.ids.toSorted(), [home, 'pages/other/index.tsx'])
+    const runtime = createNativeDevRuntime(fixture.outDir, info)
 
     const marker = 'updated before first mount'
     await saveWatchedSource(fixture.pagePath, renderPage(marker))
     const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
-    assert.ok(patches.includes(`registerFactory(${JSON.stringify(info.pages.ids[0])},`))
+    runtime.applyPatches(patches)
+    assert.deepEqual(runtime.reports.at(-1), {
+        kind: 'applied',
+        buildId: info.buildId,
+        seq: patchSequences(patches).at(-1)
+    })
+    assert.equal(runtime.run(`__rolldown_runtime__.hasFactory('${home}')`), true)
+    assert.equal(runtime.run(`__rolldown_runtime__.isExecuted('${home}')`), false)
+
+    // Open the sibling first so a lookup by filename or the first known Page fails.
+    runtime.run('globalThis.global = globalThis; wx.onBeforePageLoad = () => {}; globalThis.getCurrentPages = () => []')
+    const other = await runtime.run("System.import('pages/other/index-capsule.js').then(page => page.default)")
+    assert.equal(other, 'other page')
+    const value = await runtime.run(`System.import('${pageCapsuleFileName}').then(page => page.default)`)
+    assert.equal(value, marker)
 })
 
 test('patches a bundled utility without rewriting its Page capsule or rotating the App', async (context) => {

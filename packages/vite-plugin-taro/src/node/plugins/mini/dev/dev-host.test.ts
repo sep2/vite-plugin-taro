@@ -219,7 +219,6 @@ test('reduces synthetic engine update variants and unknown host failures without
             server: server,
             contract: contract,
             styles: styles,
-            pageComponents: new Set(),
             hmrMode: createDevtoolsHmrMode(runtimeFile)
         })
         const bundledDev = requireBundledDev(server.environments.client.bundledDev)

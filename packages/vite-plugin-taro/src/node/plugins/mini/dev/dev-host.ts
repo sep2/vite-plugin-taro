@@ -16,7 +16,7 @@ import type { MiniContract } from '../mini-contract.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { createHmrResultsStream, type HmrBatch } from './create-hmr-results-stream.ts'
-import { createPageModuleNumbers } from './create-page-module-numbers.ts'
+import { createPageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { hmrInfoFileName, renderDevelopmentAppStyle, renderHmrInfo, writeDevelopmentFile } from './hmr-files.ts'
 import type { MiniHmrAction, MiniHmrMode } from './hmr-mode.ts'
 import { type HmrInfo, hmrEndpointPath, type PatchUpdate } from './hmr-protocol.ts'
@@ -66,14 +66,12 @@ export async function createMiniDevHost({
     server,
     contract,
     styles,
-    hmrMode,
-    pageComponents
+    hmrMode
 }: {
     server: ViteDevServer
     contract: Pick<MiniContract, 'options' | 'styles'>
     styles: Pick<MiniStyleService, 'finalizeUpdate'>
     hmrMode: MiniHmrMode
-    pageComponents: ReadonlySet<string>
 }): Promise<MiniDevHost> {
     const bundledDev = getBundledDev(server)
 
@@ -93,7 +91,7 @@ export async function createMiniDevHost({
         hostActions.next({ kind: 'report', report: report })
     })
 
-    const pages = createPageModuleNumbers(pageComponents)
+    const pages = createPageCapsuleHmr()
     // The output includes changes up to its generation. A newer scan supersedes in-flight pulls even during batching.
     let outputGeneration = 0
     let latestGeneration = 0

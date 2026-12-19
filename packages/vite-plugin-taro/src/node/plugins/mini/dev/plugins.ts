@@ -9,7 +9,7 @@ import { memoize } from '../../../utils/memoize.ts'
 import { createExactModuleIdFilter } from '../../../utils/modules.ts'
 import { pageMetadataKey } from '../../page/page-metadata-key.ts'
 import type { MiniContract } from '../mini-contract.ts'
-import { miniAppCapsuleId, miniPageCapsuleId, pageComponentId, rolldownRuntimeId } from '../module/module.ts'
+import { miniAppCapsuleId, rolldownRuntimeId } from '../module/module.ts'
 import type { MiniStyleService } from '../styles/create-mini-style-service.ts'
 import { appStyleName, globalStyleName } from '../styles/mini-style-names.ts'
 import { createMiniViteClientPlugin } from './create-mini-vite-client-plugin.ts'
@@ -17,7 +17,6 @@ import { createMiniDevHost, type MiniDevHost } from './dev-host.ts'
 import { hmrInfoFileName } from './hmr-files.ts'
 import { createMiniHmrMode } from './hmr-mode.ts'
 import { hmrEndpointPath } from './hmr-protocol.ts'
-import { injectDevPageComponent } from './inject-dev-page-component.ts'
 import { createMiniReactRefreshTransforms } from './react-refresh.ts'
 
 /**
@@ -34,10 +33,6 @@ export function createMiniDevelopmentPlugin(
     // Resolve once so plugins, journal effects, entry banners, and runtime bundling cannot disagree about the active mechanism.
     const hmrMode = createMiniHmrMode(contract.options.hmr, contract.runtime)
     const reset = hmrMode.reset?.()
-    // Each Page transform resolves its component once. The output hook only needs these exact compiler identities.
-    const pageComponents = new Set<string>()
-    // Capture the compiler's normalized cwd before Page transforms so lookup IDs match Rolldown's factory IDs.
-    let compilerCwd: string
 
     /*
      * Vite creates this plugin descriptor before a server or DevEngine exists, then invokes configureServer and closeBundle on
@@ -56,10 +51,6 @@ export function createMiniDevelopmentPlugin(
             // The physical Mini Program DevEngine is a client build. Environment scoping gives its host exactly one
             // generate/close lifecycle instead of admitting hooks from Vite's unrelated SSR environment.
             applyToEnvironment: isClientEnvironment,
-
-            buildStart({ cwd }) {
-                compilerCwd = cwd
-            },
 
             config() {
                 return {
@@ -96,8 +87,7 @@ export function createMiniDevelopmentPlugin(
                         server: server,
                         contract: contract,
                         styles: styles,
-                        hmrMode: hmrMode,
-                        pageComponents
+                        hmrMode
                     })
                 }
             },
@@ -148,29 +138,6 @@ export function createMiniDevelopmentPlugin(
                 // A failed generation runs closeBundle before onOutput. Keep its host alive to deliver the error and recover.
                 if (!error) {
                     return host?.close()
-                }
-            }
-        },
-        // Only serve rewrites the Page capsule: production must pass PageComponent directly to host.createPage(),
-        // while a late-opened dev Page must select its installed HMR factory before Taro captures the original export.
-        {
-            name: 'vpt:mini-page-capsule-hmr',
-            apply: 'serve',
-            transform: {
-                order: 'pre',
-                filter: { id: createExactModuleIdFilter(miniPageCapsuleId) },
-                async handler(capsuleCode, capsuleId) {
-                    // The capsule ID carries the route, so Vite resolves its actual Page import here. Reconstructing a path
-                    // from the route would drift from the resolver if the source layout or extension changes.
-                    const component = await this.resolve(pageComponentId, capsuleId)
-                    if (!component) {
-                        throw new Error(`Failed to resolve Page component imported by ${capsuleId}`)
-                    }
-
-                    pageComponents.add(component.id)
-                    const componentId = normalizePath(path.relative(compilerCwd, component.id))
-
-                    return injectDevPageComponent({ capsuleCode, componentId, capsuleId })
                 }
             }
         },

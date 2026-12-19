@@ -9,6 +9,7 @@ import type { MiniContract, RuntimeContract } from '../mini-contract.ts'
 import { miniAppCapsuleId, pageComponentId } from '../module/module.ts'
 import { resolveMiniPage } from '../resolve/resolve-mini-page.ts'
 import { createMiniStylePlugin } from '../styles/plugins.ts'
+import { createPageCapsuleHmr } from './create-page-capsule-hmr.ts'
 import { createMiniDevelopmentPlugin, removeDevelopmentAppStyle } from './plugins.ts'
 
 const runtimeModules = {
@@ -56,7 +57,6 @@ test('preserves physical outputs and composes the selected mode across developme
 
     assert.equal(config.build.emptyOutDir, false)
     assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-shell-hmr'))
-    assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
 })
 
 test('composes rebuild mode without patch transforms', async () => {
@@ -76,7 +76,6 @@ test('composes rebuild mode without patch transforms', async () => {
     )
 
     assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-shell-hmr'))
-    assert.ok(config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
 })
 
 test('does not inject Page HMR into a build run in development mode', async () => {
@@ -88,26 +87,15 @@ test('does not inject Page HMR into a build run in development mode', async () =
         },
         'build'
     )
-    assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:mini-page-capsule-hmr'))
+    assert.ok(!config.plugins.some((plugin) => plugin.name === 'vpt:mini-dev'))
 })
 
 test('reports a Page capsule whose component cannot be resolved', async () => {
-    const config = await resolveConfig(
-        {
-            configFile: false,
-            plugins: createMiniDevelopmentPlugin(contract, createMiniStylePlugin(contract))
-        },
-        'serve'
-    )
-    const plugin = config.plugins.find((candidate) => candidate.name === 'vpt:mini-page-capsule-hmr')
-    assert.ok(plugin)
-    const transform = plugin.transform
-    assert.ok(transform && typeof transform === 'object')
-
+    const { plugin } = createPageCapsuleHmr()
     const capsuleId = '/runtime/page-capsule.ts?route=pages%2Fhome%2Findex'
     await assert.rejects(
         Reflect.apply(
-            transform.handler,
+            plugin.transform.handler,
             {
                 resolve: async (id: string, importer: string) => {
                     assert.equal(id, pageComponentId)
