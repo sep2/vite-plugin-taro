@@ -15,6 +15,11 @@ import { projectTempDir } from './project-temp-dir.ts'
 const pluginRoot = path.dirname(packageRequire.resolve('vite-plugin-taro/package.json'))
 const runtimeRoot = path.resolve(path.dirname(resolveTaroRuntime('runtime/mini')), '../..')
 
+// The native compiler looks for lib.d.ts beside its real executable, beyond pnpm's Windows junction.
+const typescriptRequire = createRequire(import.meta.resolve('typescript/package.json'))
+const compilerPackage = `@typescript/typescript-${process.platform}-${process.arch}`
+const defaultLibraryPath = path.join(path.dirname(typescriptRequire.resolve(`${compilerPackage}/package.json`)), 'lib')
+
 /** Reads declarations into an isolated package tree without copying hundreds of files or following workspace symlinks. */
 async function readDeclarations(sourceRoot: string, destinationRoot: string): Promise<Record<string, string>> {
     const entries = await readdir(sourceRoot, { recursive: true, withFileTypes: true })
@@ -175,7 +180,7 @@ for (const distribution of ['workspace', 'published'] as const) {
         using snapshot = api.createSnapshot({
             openProjects: [configFile],
             // Only TypeScript's standard libraries may resolve outside the virtual consumer.
-            fileSystem: createFileSystemWithLib(Object.entries(files))
+            fileSystem: createFileSystemWithLib(Object.entries(files), { defaultLibraryPath })
         })
         const project = snapshot.getConfiguredProject(configFile)
         assert.ok(project)
