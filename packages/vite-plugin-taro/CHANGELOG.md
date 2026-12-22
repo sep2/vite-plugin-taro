@@ -5,7 +5,7 @@
 ### 变更
 
 - 299359a4：插件要求使用 Vite `8.4.5`，并将 `core-js` 更新至 `^3.52.0`、小程序样式处理器 `@weapp-tailwindcss/postcss` 更新至 `4.1.2`。
-- 299359a4：运行 `vite build --watch` 时，Rolldown 写入小程序构建产物后，插件更新 `hmr/watch.js`，通知开发者工具重新加载。后续插件的写入钩子仍可能失败。
+- 299359a4：运行 `vite build --watch` 时，Rolldown 写入小程序构建产物后，插件更新 `hmr/watch.js`，通知开发者工具重新加载。
 
 ### 升级说明
 
