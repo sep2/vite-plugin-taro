@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -11,10 +12,6 @@ import { isMiniWatchBuild } from './is-mini-watch-build.ts'
 export function createMiniWatchPlugin(contract: {
     output: Pick<MiniContract['output'], 'projectConfigFilename' | 'projectPrivateConfigFilename'>
 }): Plugin {
-    // Rolldown also closes an unsuccessful result when its watcher shuts down, without passing an error.
-    // Track that lifecycle boundary so shutdown cannot publish a false completion marker.
-    let closed = false
-
     return {
         name: 'vpt:mini-watch',
         enforce: 'post',
@@ -29,37 +26,24 @@ export function createMiniWatchPlugin(contract: {
             // its cached file contents. Preserve EVERY directory, not just dist/wx; unlink files once at startup.
             return { build: { emptyOutDir: false } }
         },
-        configResolved({ root, build }) {
+        configResolved({ root, environments }) {
             // Retain DevTools project identity and local preferences while removing obsolete output. Later builds overwrite
             // files in place; obsolete files generated during this session remain until restart.
-            cleanOutputFiles(path.resolve(root, build.outDir), [
+            cleanOutputFiles(path.resolve(root, environments.client.build.outDir), [
                 contract.output.projectConfigFilename,
                 contract.output.projectPrivateConfigFilename
             ])
         },
-        buildStart() {
-            closed = false
-        },
-        closeWatcher() {
-            closed = true
-        },
-        closeBundle: {
+        // Rolldown has written the bundle by this point. Later post hooks can still fail, so the marker signals
+        // a DevTools reload rather than successful completion of every plugin's work.
+        writeBundle: {
             order: 'post',
-            sequential: true,
-            handler(error) {
-                // Vite 8 closes the watch result in its BUNDLE_END handler, after all output/writeBundle hooks finish.
-                // buildEnd is too early: it precedes chunk rendering and disk writes. Failed closes must not signal success.
-                if (error || closed) {
-                    return
-                }
-
-                const { root, build } = this.environment.config
-                const directory = path.resolve(root, build.outDir, 'hmr')
-
+            handler({ dir }) {
+                assert(dir, 'Vite watch builds require an output directory')
+                const directory = path.join(dir, 'hmr')
                 mkdirSync(directory, { recursive: true })
-                // DevTools distinguishes contentChange from a plain mtime change. Fresh random bytes provide a final
-                // file event even after a no-edit restart, without counters, App rewrites or stable-name overrides.
-                // This unreferenced comment-only file is a reload cue, not a dependency or a multi-file atomicity barrier.
+                // DevTools distinguishes contentChange from a plain mtime change. Fresh random bytes in an unreferenced
+                // comment-only file trigger a reload even after a no-edit restart and leave App untouched.
                 writeFileSync(path.join(directory, 'watch.js'), `// ${randomUUID()}\n`)
             }
         }

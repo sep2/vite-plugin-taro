@@ -1,22 +1,55 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
+import type { RolldownOptions } from 'rolldown'
 import type { InlineConfig, Plugin } from 'vite'
 import { build, resolveConfig } from 'vite'
 import { createMemoryTestProject } from '../../../tests/create-memory-test-project.ts'
-import { projectTempDir } from '../../../tests/project-temp-dir.ts'
+import { createTestProject } from '../../../tests/create-test-project.ts'
 import { saveWatchedSource } from '../../../tests/save-watched-source.ts'
 import { createMiniWatchPlugin } from './create-mini-watch-plugin.ts'
 
 const markerPattern = /^\/\/ [\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\n$/
-const wxWatchContract = {
-    options: { target: 'wx' },
-    output: {
-        projectConfigFilename: 'project.config.json',
-        projectPrivateConfigFilename: 'project.private.config.json'
+const watchPlugin = () =>
+    createMiniWatchPlugin({
+        output: {
+            projectConfigFilename: 'project.config.json',
+            projectPrivateConfigFilename: 'project.private.config.json'
+        }
+    })
+
+async function startWatch(context: TestContext, root: string, rolldownOptions: RolldownOptions) {
+    const watcher = await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [watchPlugin()],
+        build: { watch: { watcher: { useDebounce: true } }, minify: false, rolldownOptions }
+    })
+    assert.ok(!Array.isArray(watcher) && 'on' in watcher)
+    context.after(() => watcher.close())
+
+    // Tests consume one result before saving the next edit. Keep failures until the assertion awaits them.
+    let result = Promise.withResolvers<Error | undefined>()
+    watcher.on('event', (event) => {
+        if (event.code === 'ERROR') {
+            result.resolve(event.error)
+        } else if (event.code === 'BUNDLE_END') {
+            result.resolve(undefined)
+        }
+    })
+    return {
+        close: () => watcher.close(),
+        async nextBuild() {
+            const error = await result.promise
+            result = Promise.withResolvers<Error | undefined>()
+            if (error) {
+                throw error
+            }
+        }
     }
-} as const
+}
 
 test('enables the filesystem policy only for physical watch builds, including production mode', async (context) => {
     const root = createMemoryTestProject(context)
@@ -24,7 +57,7 @@ test('enables the filesystem policy only for physical watch builds, including pr
         root,
         configFile: false,
         mode: 'production',
-        plugins: [createMiniWatchPlugin(wxWatchContract)]
+        plugins: [watchPlugin()]
     } satisfies InlineConfig
     const watched = await resolveConfig({ ...options, build: { watch: {}, emptyOutDir: true } }, 'build')
     assert.equal(watched.build.emptyOutDir, false)
@@ -52,57 +85,43 @@ test('preserves XHS shared and private project configuration during startup clea
     await fs.writeFile(projectConfig, '{"appid":"xhs-fixture"}')
     await fs.writeFile(privateConfig, '{"setting":{"urlCheck":false}}')
     await fs.writeFile(obsoleteFile, 'obsolete')
-    await resolveConfig(
-        {
-            root,
-            configFile: false,
-            plugins: [
-                createMiniWatchPlugin({
-                    output: {
-                        projectConfigFilename: 'project.config.json',
-                        projectPrivateConfigFilename: 'project.private.config.json'
-                    }
-                })
-            ],
-            build: { watch: {}, outDir }
-        },
-        'build'
-    )
+    await resolveConfig({ root, configFile: false, plugins: [watchPlugin()], build: { watch: {}, outDir } }, 'build')
     assert.equal(await fs.readFile(projectConfig, 'utf8'), '{"appid":"xhs-fixture"}')
     assert.equal(await fs.readFile(privateConfig, 'utf8'), '{"setting":{"urlCheck":false}}')
     await assert.rejects(fs.access(obsoleteFile), { code: 'ENOENT' })
 })
 
-test('closing a failed watcher never publishes a successful completion marker', async (context) => {
-    const root = await fs.mkdtemp(path.join(projectTempDir, 'vpt-mini-watch-error-'))
-    context.after(() => fs.rm(root, { recursive: true, force: true }))
-    const failed = Promise.withResolvers<void>()
-    const watcher = await build({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [createMiniWatchPlugin(wxWatchContract)],
-        build: { watch: {}, rolldownOptions: { input: path.join(root, 'missing.js') } }
-    })
-    assert.ok(!Array.isArray(watcher) && 'on' in watcher)
-    context.after(() => watcher.close())
-    watcher.on('event', (event) => {
-        if (event.code === 'ERROR') {
-            failed.resolve()
-        }
-    })
-    await failed.promise
+test('a missing entry leaves the reload marker absent when the watcher closes', async (context) => {
+    const root = await createTestProject('watch-error-')
+    const watcher = await startWatch(context, root, { input: path.join(root, 'missing.js') })
+    await assert.rejects(watcher.nextBuild(), /missing\.js/)
     await watcher.close()
-    const { closeBundle } = createMiniWatchPlugin(wxWatchContract)
-    assert.ok(closeBundle && typeof closeBundle === 'object')
-    assert.equal(Reflect.apply(closeBundle.handler, null, [new Error('failed close')]), undefined)
     await assert.rejects(fs.access(path.join(root, 'dist/hmr/watch.js')), { code: 'ENOENT' })
 })
 
-test('watch cleans only at startup, preserves live output and signals only after successful writes', {
+test('the reload marker accompanies the written bundle even if a later output hook fails', async (context) => {
+    const root = await createTestProject('watch-late-')
+    const input = path.join(root, 'app.js')
+    const dir = path.join(root, 'client')
+    await fs.writeFile(input, 'console.log(1)\n')
+    const lateWriter: Plugin = {
+        name: 'test:late-writer',
+        writeBundle: {
+            order: 'post',
+            handler() {
+                throw new Error('late writer failed')
+            }
+        }
+    }
+    const watcher = await startWatch(context, root, { input, output: { dir, plugins: [lateWriter] } })
+    await assert.rejects(watcher.nextBuild(), /late writer failed/)
+    assert.match(await fs.readFile(path.join(dir, 'hmr/watch.js'), 'utf8'), markerPattern)
+})
+
+test('watch cleans at startup, preserves live output and signals reloads after ordinary writes', {
     timeout: 30_000
 }, async (context) => {
-    const root = await fs.mkdtemp(path.join(projectTempDir, 'vpt-mini-watch-'))
+    const root = await createTestProject('mini-watch-')
     const outDir = path.join(root, 'dist')
     const appFile = path.join(outDir, 'app.js')
     const markerFile = path.join(outDir, 'hmr/watch.js')
@@ -116,144 +135,85 @@ test('watch cleans only at startup, preserves live output and signals only after
     await fs.mkdir(path.join(outDir, 'obsolete/nested'), { recursive: true })
     await fs.writeFile(path.join(outDir, 'obsolete/nested/old.js'), 'obsolete')
     const directoryInode = (await fs.stat(path.join(outDir, 'obsolete/nested'))).ino
-    const firstWritten = Promise.withResolvers<void>()
-    const releaseFirstWrite = Promise.withResolvers<void>()
-    // These case-local handles advance one controlled watch build at a time, including failed writes and restarts.
-    let completed = Promise.withResolvers<void>()
-    let failed = Promise.withResolvers<void>()
-    let firstWrite = true
+    // Compare the in-progress output with the previous successful build and control one failed write.
     let rejectWrite = false
     let writtenApp = ''
     let publishedMarker: string | undefined
     const fixture: Plugin = {
         name: 'test:watch-output',
-        enforce: 'post',
         generateBundle() {
             this.emitFile({ type: 'asset', fileName: 'app.json', source: '{"pages":[]}' })
             this.emitFile({ type: 'asset', fileName: 'native/component.wxml', source: '<view />' })
         },
-        writeBundle: {
-            order: 'post',
-            sequential: true,
-            async handler(_options, bundle) {
-                assert.equal(bundle['app.js'].type, 'chunk', 'App must remain in ordinary Rolldown output')
-                writtenApp = await fs.readFile(appFile, 'utf8')
-                if (publishedMarker === undefined) {
-                    await assert.rejects(fs.access(markerFile), { code: 'ENOENT' })
-                } else {
-                    assert.equal(await fs.readFile(markerFile, 'utf8'), publishedMarker)
-                }
-                assert.equal(await fs.readFile(path.join(outDir, 'native/component.wxml'), 'utf8'), '<view />')
-                if (firstWrite) {
-                    firstWrite = false
-                    firstWritten.resolve()
-                    await releaseFirstWrite.promise
-                }
-                if (rejectWrite) {
-                    throw new Error('test: write rejected')
-                }
+        async writeBundle(_options, bundle) {
+            assert.equal(bundle['app.js'].type, 'chunk', 'App must remain in ordinary Rolldown output')
+            writtenApp = await fs.readFile(appFile, 'utf8')
+            if (publishedMarker === undefined) {
+                await assert.rejects(fs.access(markerFile), { code: 'ENOENT' })
+            } else {
+                assert.equal(await fs.readFile(markerFile, 'utf8'), publishedMarker)
             }
-        },
-        closeBundle: {
-            order: 'post',
-            sequential: true,
-            async handler(error) {
-                if (!error) {
-                    const marker = await fs.readFile(markerFile, 'utf8')
-                    assert.match(marker, markerPattern)
-                    assert.notEqual(marker, publishedMarker)
-                    publishedMarker = marker
-                    assert.equal(await fs.readFile(appFile, 'utf8'), writtenApp, 'Completion must not rewrite App')
-                    completed.resolve()
-                }
+            assert.equal(await fs.readFile(path.join(outDir, 'native/component.wxml'), 'utf8'), '<view />')
+            if (rejectWrite) {
+                throw new Error('test: write rejected')
             }
         }
     }
-    const config = {
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [createMiniWatchPlugin(wxWatchContract), fixture],
-        build: {
-            outDir,
-            watch: { watcher: { useDebounce: true } },
-            minify: false,
-            rolldownOptions: {
-                input: { app: sourceFile },
-                preserveEntrySignatures: 'allow-extension',
-                output: { entryFileNames: '[name].js', chunkFileNames: 'assets/[name].js' }
-            }
-        }
-    } satisfies InlineConfig
-    const start = async () => {
-        publishedMarker = undefined
-        const watcher = await build(config)
-        assert.ok(!Array.isArray(watcher) && 'on' in watcher)
-        watcher.on('event', (event) => {
-            if (event.code === 'ERROR') {
-                failed.resolve()
-            }
+    const start = () =>
+        startWatch(context, root, {
+            input: { app: sourceFile },
+            preserveEntrySignatures: 'allow-extension',
+            output: { entryFileNames: '[name].js', chunkFileNames: 'assets/[name].js', plugins: [fixture] }
         })
-        return watcher
-    }
+    // The restart reuses the same files and assertions with a fresh watcher.
     let watcher = await start()
-    context.after(async () => {
-        releaseFirstWrite.resolve()
-        await watcher.close()
-        await fs.rm(root, { recursive: true, force: true })
-    })
-    await firstWritten.promise
-    await assert.rejects(fs.access(markerFile), { code: 'ENOENT' })
-    releaseFirstWrite.resolve()
-    await completed.promise
-    const initialMarker = await fs.readFile(markerFile, 'utf8')
+    const expectCompleted = async () => {
+        await watcher.nextBuild()
+        const marker = await fs.readFile(markerFile, 'utf8')
+        assert.match(marker, markerPattern)
+        assert.notEqual(marker, publishedMarker)
+        publishedMarker = marker
+        assert.equal(await fs.readFile(appFile, 'utf8'), writtenApp, 'The reload cue must leave App intact')
+        return marker
+    }
+    const initialMarker = await expectCompleted()
     const initialChunk = (await fs.readdir(path.join(outDir, 'assets')))[0]
     assert.equal(initialChunk, 'lazy.js')
     await assert.rejects(fs.access(path.join(outDir, 'obsolete/nested/old.js')), { code: 'ENOENT' })
 
-    completed = Promise.withResolvers<void>()
     await saveWatchedSource(lazyFile, 'export const value = 2;\n')
-    await completed.promise
-    assert.notEqual(await fs.readFile(markerFile, 'utf8'), initialMarker)
+    assert.notEqual(await expectCompleted(), initialMarker)
     assert.match(await fs.readFile(path.join(outDir, 'assets', initialChunk), 'utf8'), /value = 2;/)
     assert.equal((await fs.stat(path.join(outDir, 'obsolete/nested'))).ino, directoryInode)
 
-    completed = Promise.withResolvers<void>()
     await fs.writeFile(path.join(root, 'more.js'), 'export const more = true;\n')
     await saveWatchedSource(sourceFile, renderApp('more'))
-    await completed.promise
+    await expectCompleted()
     const extraChunk = path.join(outDir, 'assets/more.js')
     await fs.access(extraChunk)
-    completed = Promise.withResolvers<void>()
     await saveWatchedSource(sourceFile, appSource)
-    await completed.promise
+    const lastGoodMarker = await expectCompleted()
     await fs.access(extraChunk)
     const lastGoodApp = await fs.readFile(appFile, 'utf8')
-    const lastGoodMarker = await fs.readFile(markerFile, 'utf8')
 
-    failed = Promise.withResolvers<void>()
     await saveWatchedSource(lazyFile, 'export const value = };\n')
-    await failed.promise
+    await assert.rejects(watcher.nextBuild())
     assert.equal(await fs.readFile(markerFile, 'utf8'), lastGoodMarker)
     assert.equal(await fs.readFile(appFile, 'utf8'), lastGoodApp)
 
     rejectWrite = true
-    failed = Promise.withResolvers<void>()
     await saveWatchedSource(lazyFile, 'export const value = 3;\n')
-    await failed.promise
+    await assert.rejects(watcher.nextBuild(), /test: write rejected/)
     assert.equal(await fs.readFile(markerFile, 'utf8'), lastGoodMarker)
 
     rejectWrite = false
-    completed = Promise.withResolvers<void>()
     await saveWatchedSource(lazyFile, 'export const value = 4;\n')
-    await completed.promise
-    const recoveredMarker = await fs.readFile(markerFile, 'utf8')
+    const recoveredMarker = await expectCompleted()
     await watcher.close()
     assert.equal(await fs.readFile(markerFile, 'utf8'), recoveredMarker)
-    completed = Promise.withResolvers<void>()
+    publishedMarker = undefined
     watcher = await start()
-    await completed.promise
-    assert.notEqual(await fs.readFile(markerFile, 'utf8'), recoveredMarker, 'No-edit restarts need fresh bytes')
+    assert.notEqual(await expectCompleted(), recoveredMarker, 'No-edit restarts need fresh bytes')
     await assert.rejects(fs.access(extraChunk), { code: 'ENOENT' })
     assert.equal((await fs.stat(path.join(outDir, 'obsolete/nested'))).ino, directoryInode)
     assert.equal(await fs.readFile(sourceFile, 'utf8'), appSource)

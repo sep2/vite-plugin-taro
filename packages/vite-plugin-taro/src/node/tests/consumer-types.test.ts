@@ -5,8 +5,8 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
-import { createVirtualFileSystem } from 'typescript/unstable/fs'
-import { API } from 'typescript/unstable/sync'
+import { createFileSystemWithLib } from 'typescript/fs'
+import { API } from 'typescript/sync'
 import { normalizePath } from 'vite'
 import pluginPackage from '../../../package.json' with { type: 'json' }
 import { packageRequire, resolveTaroRuntime } from '../utils/packages.ts'
@@ -170,52 +170,39 @@ for (const distribution of ['workspace', 'published'] as const) {
     test(`${distribution}: preserves client types in an ES2023 application`, async () => {
         const root = normalizePath(path.join(projectTempDir, `vpt-consumer-types-${randomUUID()}`))
         const files = await createConsumerFiles(root, distribution)
-        const virtualFs = createVirtualFileSystem(files)
-        // TypeScript 7's API runs the bundled tsc binary with virtual FS callbacks, retaining the real checker without disk fixtures.
-        const api = new API({
-            cwd: root,
-            fs: {
-                ...virtualFs,
-                readFile(file) {
-                    // Missing consumer files must not fall back to the workspace; only tsc's own standard libraries live outside it.
-                    return files[file] ?? (file.startsWith(`${root}/`) ? null : undefined)
-                },
-                getAccessibleEntries(directory) {
-                    return virtualFs.getAccessibleEntries?.(directory) ?? { files: [], directories: [] }
-                }
-            }
+        const configFile = `${root}/tsconfig.json`
+        using api = new API({ cwd: root })
+        using snapshot = api.createSnapshot({
+            openProjects: [configFile],
+            // Only TypeScript's standard libraries may resolve outside the virtual consumer.
+            fileSystem: createFileSystemWithLib(Object.entries(files))
         })
-        try {
-            using snapshot = api.updateSnapshot({ openProjects: [`${root}/tsconfig.json`] })
-            const project = snapshot.getProject(`${root}/tsconfig.json`)
-            assert.ok(project)
-            const program = project.program
-            assert.deepEqual(
-                [
-                    ...program.getConfigFileParsingDiagnostics(),
-                    ...program.getProgramDiagnostics(),
-                    ...program.getSyntacticDiagnostics(),
-                    ...program.getGlobalDiagnostics(),
-                    ...program.getSemanticDiagnostics()
-                ],
-                []
-            )
-            const sourceFiles = program.getSourceFileNames()
-            assert.ok(sourceFiles.includes(`${root}/consumer.ts`))
-            assert.ok(sourceFiles.includes(`${root}/node_modules/vite-plugin-taro/dist/client.d.ts`))
-            assert.ok(sourceFiles.includes(`${root}/node_modules/vite-plugin-taro/dist/options.d.ts`))
-            assert.equal(
-                sourceFiles.some((file) => /\/vite-plugin-taro\/(?:src|dist)\/node\//.test(file)),
-                false,
-                'Client types must remain independent of the Node build implementation'
-            )
-            assert.ok(sourceFiles.some((file) => file.startsWith(`${root}/node_modules/vite-plugin-taro-runtime/`)))
-            for (const file of sourceFiles) {
-                assert.ok(file.startsWith(`${root}/`) || program.getSourceFileMetadata(file)?.isDefaultLibrary, file)
-            }
-            assert.equal(existsSync(root), false, 'The consumer project must remain entirely virtual')
-        } finally {
-            api.close()
+        const project = snapshot.getConfiguredProject(configFile)
+        assert.ok(project)
+        const program = project.program
+        assert.deepEqual(
+            [
+                ...program.getConfigFileParsingDiagnostics(),
+                ...program.getProgramDiagnostics(),
+                ...program.getSyntacticDiagnostics(),
+                ...program.getGlobalDiagnostics(),
+                ...program.getSemanticDiagnostics()
+            ],
+            []
+        )
+        const sourceFiles: readonly string[] = program.getSourceFileNames()
+        assert.ok(sourceFiles.includes(`${root}/consumer.ts`))
+        assert.ok(sourceFiles.includes(`${root}/node_modules/vite-plugin-taro/dist/client.d.ts`))
+        assert.ok(sourceFiles.includes(`${root}/node_modules/vite-plugin-taro/dist/options.d.ts`))
+        assert.equal(
+            sourceFiles.some((file) => /\/vite-plugin-taro\/(?:src|dist)\/node\//.test(file)),
+            false,
+            'Client types must remain independent of the Node build implementation'
+        )
+        assert.ok(sourceFiles.some((file) => file.startsWith(`${root}/node_modules/vite-plugin-taro-runtime/`)))
+        for (const file of sourceFiles) {
+            assert.ok(file.startsWith(`${root}/`) || program.getSourceFileMetadata(file)?.isDefaultLibrary, file)
         }
+        assert.equal(existsSync(root), false, 'The consumer project must remain entirely virtual')
     })
 }
