@@ -1,5 +1,23 @@
 # vite-plugin-taro
 
+## 0.8.19
+
+### 变更
+
+- 40fef449、75fbbf43：微信开发者工具热更新时保留已挂载的 glass-easel 页面实例，修复更新后输入框和页面导航失效的问题，并消除重新执行页面入口时的模块重复注册警告。
+- 352f1d39、1b61a6fb、bd68c8df：小程序使用 Rolldown `1.5.1`，运行中的 App 按需请求热更新补丁。即使 Vite 项目根目录与 Rolldown 工作目录不同，首次打开页面也能使用更新后的组件。
+- 8965b810：复用渲染器的语法树读取页面热更新信息，减少开发服务器启动时的解析开销。
+- 299359a4：运行 `vite build --watch` 时，Rolldown 写入小程序构建产物后，插件更新 `hmr/watch.js`，通知开发者工具重新加载。
+- 299359a4：插件要求使用 Vite `8.4.5`，并将 `core-js` 更新至 `^3.52.0`、小程序样式处理器 `@weapp-tailwindcss/postcss` 更新至 `4.1.2`。
+
+### 升级说明
+
+从 `0.8.18` 升级到 `0.8.19` 时，请同步更新 Vite。如果项目通过 `overrides` 或 `resolutions` 固定了 Vite 或 Rolldown，请先将对应版本改为 `8.4.5` 和 `1.5.1`。
+
+```sh
+pnpm add -D --save-exact vite-plugin-taro@0.8.19 vite@8.4.5
+```
+
 ## 0.8.19-beta.2
 
 ### 变更

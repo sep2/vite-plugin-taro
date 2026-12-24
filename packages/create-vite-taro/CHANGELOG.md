@@ -1,5 +1,22 @@
 # create-vite-taro
 
+## 0.8.19
+
+### 变更
+
+- 299359a4：默认模板使用 Vite `8.4.5`，与插件要求的版本一致。TypeScript 和 `@types/react` 分别更新至 `^7.1.2` 和 `^19.3.4`。
+- 5db9677c：默认模板的 `@types/node` 更新至 `^26.6.12`。
+
+### 升级说明
+
+生成器从 `0.8.18` 升级到 `0.8.19`。使用新版模板创建项目：
+
+```sh
+pnpm create vite-taro@0.8.19 my-app
+```
+
+已有项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.19 vite@8.4.5`。如果项目固定了 Vite 或 Rolldown，请先将对应的覆盖版本改为 `8.4.5` 和 `1.5.1`。
+
 ## 0.8.19-beta.2
 
 ### 变更

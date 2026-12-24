@@ -35,8 +35,8 @@ Run repository commands from the repo root (`../../..` relative to this skill).
 - Write concise Chinese notes for each package, describing net changes since the previous published stable version. For a prerelease, use the previous release in that prerelease line, or stable when starting one.
 - Cover changes to package behavior, compatibility, installation, configuration, or user workflows. Omit cosmetic documentation changes (such as README badges), internal tooling, and test-only changes.
 - Cite verified implementation commit hashes for the affected package. Use `本包无面向用户的变更。` when applicable.
-- Include **升级说明** with previous/next versions and the applicable upgrade command. Describe affected users and exact migration steps for public API, default, configuration, or dependency changes.
-- For the generator, give the new-project creation command; for the runtime, explain its automatic upgrade with the plugin. Include other migration steps only when required by this release.
+- Include **升级说明** with previous/next versions and the applicable upgrade command. For the generator, give the new-project creation command; for the runtime, explain its automatic upgrade with the plugin.
+- For public API, default, configuration, or dependency changes, identify affected users and give only the migration steps this release requires. Omit routine post-install advice such as restarting the dev server or watch build.
 
 ## Publish
 
