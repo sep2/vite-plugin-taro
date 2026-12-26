@@ -68,7 +68,7 @@ test('registers native App and component shells after bootstrap', async () => {
 })
 
 test('bootstrap loads polyfills and SystemJS and preserves preload semantics', async () => {
-    // These mutable observations verify infrastructure startup order and one preload invocation.
+    // Record bootstrap order and each step of the dynamic import helpers.
     const events: string[] = []
     const preloadCalls: string[] = []
     const loader: { instantiate?: unknown } = {}
@@ -101,24 +101,29 @@ test('bootstrap loads polyfills and SystemJS and preserves preload semantics', a
     }
 
     const exports = executeRuntimeEntry(code, context)
-    const preload = exports.__vitePreload
-    if (typeof preload !== 'function') {
-        assert.fail('Expected __vitePreload to be callable')
-    }
-    const loaded = Reflect.apply(preload, undefined, [
-        () => {
-            preloadCalls.push('load')
-            return 'loaded'
+    const { __vitePreload: preload, __vitePreloadThunk: preloadThunk } = exports
+    assert.ok(typeof preload === 'function')
+    assert.ok(typeof preloadThunk === 'function')
+    const loaded = preload(() => {
+        preloadCalls.push('load')
+        return 'loaded'
+    })
+    const result = await preloadThunk(async () => {
+        preloadCalls.push('import')
+        return () => {
+            preloadCalls.push('then')
+            return 'callback result'
         }
-    ])
+    })
 
     assert.deepEqual(events, ['polyfills', 'create-system'])
     assert.strictEqual(exports.System, loader)
-    assert.deepEqual(Object.keys(exports).toSorted(), ['System', '__vitePreload'])
+    assert.deepEqual(Object.keys(exports).toSorted(), ['System', '__vitePreload', '__vitePreloadThunk'])
     assert.strictEqual(languageGlobal.System, loader)
     assert.strictEqual(loader.instantiate, transport)
     assert.equal(loaded, 'loaded')
-    assert.deepEqual(preloadCalls, ['load'])
+    assert.equal(result, 'callback result')
+    assert.deepEqual(preloadCalls, ['load', 'import', 'then'])
 })
 
 test('bootstrap initializes the loader before the native App capsule', async () => {

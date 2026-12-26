@@ -23,6 +23,8 @@ export const System = createdSystem
 // registrations only for capsules that physically live in generated subpackages.
 System.instantiate = transport
 
-// Mini Program hosts have no modulepreload transport. Application import() boundaries retain System.import() and may load
-// asynchronous subpackage or top-level-await graphs through this identity wrapper.
+// System.import() handles Mini Program subpackages and top-level await directly.
 export const __vitePreload = <Value>(load: () => Value): Value => load()
+
+// Rolldown defers the callback in import(...).then(callback) until the module has loaded.
+export const __vitePreloadThunk = <Value>(load: () => Promise<() => Value>) => load().then((thunk) => thunk())

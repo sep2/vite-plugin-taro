@@ -59,7 +59,7 @@ export const rendererHostId = '\0vpt:renderer-host'
 /** Resolves the shared Taro facade's target initialization side effect. */
 export const taroTargetRuntimeId = '\0vpt:taro-target-runtime'
 
-/** Redirects Vite's injected browser preload helper to the SystemJS entry's identity loader. */
+/** Resolves Vite's dynamic import helpers to the Mini Program bootstrap. */
 export const vitePreloadId = '\0vite/preload-helper.js'
 
 /** Forces the native App shell entry to emit at the required root path. */
