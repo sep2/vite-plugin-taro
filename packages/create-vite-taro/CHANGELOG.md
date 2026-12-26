@@ -1,5 +1,21 @@
 # create-vite-taro
 
+## 0.8.20
+
+### 变更
+
+- 38eff1e9：默认模板使用 Vite `8.4.6`，与插件要求的版本一致。
+
+### 升级说明
+
+生成器从 `0.8.19` 升级到 `0.8.20`。使用新版模板创建项目：
+
+```sh
+pnpm create vite-taro@0.8.20 my-app
+```
+
+已有项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.20 vite@8.4.6`。如果项目固定了 Vite 或 Rolldown，请先将对应的覆盖版本改为 `8.4.6` 和 `1.6.0`。
+
 ## 0.8.19
 
 ### 变更

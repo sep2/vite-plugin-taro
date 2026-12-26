@@ -1,5 +1,20 @@
 # vite-plugin-taro
 
+## 0.8.20
+
+### 变更
+
+- 38eff1e9：插件要求使用 Vite `8.4.6`，并将 Rolldown 更新至 `1.6.0`。小程序构建支持 Rolldown 为 `import(...).then(...)` 生成的新辅助函数，模块加载完成后执行回调并返回其结果。
+- 38eff1e9：React 插件 `@vitejs/plugin-react` 更新至 `^6.4.0`，小程序样式处理器 `@weapp-tailwindcss/postcss` 更新至 `4.1.3`。
+
+### 升级说明
+
+从 `0.8.19` 升级到 `0.8.20` 时，请同步更新 Vite。如果项目通过 `overrides` 或 `resolutions` 固定了 Vite 或 Rolldown，请先将对应版本改为 `8.4.6` 和 `1.6.0`。
+
+```sh
+pnpm add -D --save-exact vite-plugin-taro@0.8.20 vite@8.4.6
+```
+
 ## 0.8.19
 
 ### 变更
