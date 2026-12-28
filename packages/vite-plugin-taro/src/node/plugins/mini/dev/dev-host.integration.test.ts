@@ -235,17 +235,18 @@ async function startDevFixture(
                 outDir,
                 cssCodeSplit
             },
-            // Vite retries occupied ports when fixtures start concurrently.
-            server: { host }
+            server: { host, port: 0 }
         })
 
     // Restarts replace the server with fresh plugin instances, just like restarting the Vite process from its config file.
     let server = await createFixtureServer()
     const listen = async () => {
-        await server.listen()
-        await waitForFile(oldAppStyle, (source) => source.includes('vpt-build:'), maximumWaitAttempts)
+        // The host publishes the App marker last, after the new server's socket metadata is durable.
+        const style = await readPublication(oldAppStyle, 'vpt-build:', () => server.listen())
         if (options.hmr?.mode !== 'rebuild') {
             const info = parseHmrInfo(await readFile(path.join(outDir, hmrInfoFileName), 'utf8'))
+            assert.ok(style.includes(info.buildId))
+            assert.equal(new URL(info.endpoint).searchParams.get('token'), server.config.webSocketToken)
             const socket = await openHmrSocket(info)
             client.listen(socket, info)
         }
@@ -332,6 +333,29 @@ async function readExistingFile(fileName: string): Promise<string | undefined> {
         }
         throw error
     }
+}
+
+/** Observe atomic replacements without holding the Windows destination open while the host renames it. */
+async function readPublication(fileName: string, marker: string, trigger: () => Promise<unknown>): Promise<string> {
+    // A save can publish several patches. Read each new file once until the requested generation arrives.
+    let { ino } = await stat(fileName, { bigint: true })
+    await trigger()
+    for (let attempt = 0; attempt < maximumWaitAttempts; attempt++) {
+        const next = await stat(fileName, { bigint: true })
+        if (next.ino !== ino) {
+            ino = next.ino
+            const source = await readFile(fileName, 'utf8')
+            if (source.includes(marker)) {
+                return source
+            }
+        }
+        await delay(waitIntervalMilliseconds)
+    }
+    assert.fail(`Timed out waiting for ${fileName} to publish ${marker}`)
+}
+
+function editPage(fixture: DevFixture, marker: string): Promise<string> {
+    return readPublication(fixture.patchesPath, marker, () => saveWatchedSource(fixture.pagePath, renderPage(marker)))
 }
 
 async function waitForFile(
@@ -453,7 +477,7 @@ async function openHmrSocket(info: HmrInfo): Promise<WebSocket> {
     const socket = new WebSocket(info.endpoint, ['vite-hmr'])
     const opened = Promise.withResolvers<void>()
     socket.addEventListener('open', () => opened.resolve(), { once: true })
-    socket.addEventListener('error', () => opened.reject(new Error('Interpreter WebSocket failed to open.')), {
+    socket.addEventListener('error', (cause) => opened.reject(new Error('HMR WebSocket failed to open.', { cause })), {
         once: true
     })
     await opened.promise
@@ -560,14 +584,9 @@ test('emits ES2018 chunks and patches for dependencies with colliding class name
     const info = await readFile(fixture.infoPath, 'utf8')
     const appStyle = await readFile(fixture.appStylePath, 'utf8')
 
-    await saveWatchedSource(
-        path.join(path.dirname(fixture.pagePath), 'stream-one.ts'),
-        streamSource.replace('initial stream', 'updated stream')
-    )
-    const patch = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('updated stream'),
-        maximumWaitAttempts
+    const streamPath = path.join(path.dirname(fixture.pagePath), 'stream-one.ts')
+    const patch = await readPublication(fixture.patchesPath, 'updated stream', () =>
+        saveWatchedSource(streamPath, streamSource.replace('initial stream', 'updated stream'))
     )
     parser.parse(patch)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), info)
@@ -609,8 +628,7 @@ test('uses the acknowledged Page patch on first mount under a custom compiler cw
     const runtime = createNativeDevRuntime(fixture.outDir, info)
 
     const marker = 'updated before first mount'
-    await saveWatchedSource(fixture.pagePath, renderPage(marker))
-    const patches = await waitForFile(fixture.patchesPath, (source) => source.includes(marker), maximumWaitAttempts)
+    const patches = await editPage(fixture, marker)
     runtime.applyPatches(patches)
     assert.deepEqual(runtime.reports.at(-1), {
         kind: 'applied',
@@ -640,11 +658,10 @@ test('patches a bundled utility without rewriting its Page capsule or rotating t
     )
     const capsulePath = path.join(fixture.outDir, pageCapsuleFileName)
     const originalCapsule = await readFile(capsulePath, 'utf8')
-    await saveWatchedSource(
-        path.join(path.dirname(fixture.pagePath), 'suffix.ts'),
-        'export const suffix = "utility edit";\n'
+    const suffixPath = path.join(path.dirname(fixture.pagePath), 'suffix.ts')
+    await readPublication(fixture.patchesPath, 'utility edit', () =>
+        saveWatchedSource(suffixPath, 'export const suffix = "utility edit";\n')
     )
-    await waitForFile(fixture.patchesPath, (source) => source.includes('utility edit'), maximumWaitAttempts)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
     assert.equal(await readFile(capsulePath, 'utf8'), originalCapsule)
@@ -674,15 +691,15 @@ for (const cssCodeSplit of [true, false]) {
         assert.equal(await readFile(pagePath, 'utf8'), '')
 
         await writeFile(stylePath, '.page-local { padding: 4px; }')
-        await saveWatchedSource(fixture.pagePath, `import './index.css';\n${renderPage('page CSS added')}`)
-        await waitForFile(fixture.patchesPath, (source) => source.includes('page CSS added'), maximumWaitAttempts)
+        await readPublication(fixture.patchesPath, 'page CSS added', () =>
+            saveWatchedSource(fixture.pagePath, `import './index.css';\n${renderPage('page CSS added')}`)
+        )
         const css = await readFile(outputPath, 'utf8')
         assert.match(css, /\.page-local\s*\{\s*padding:\s*4rpx/)
         assert.equal(css.includes('.h5-span'), !cssCodeSplit)
         assert.equal((await stat(unchangedPath)).ino, unchangedInode)
 
-        await saveWatchedSource(fixture.pagePath, renderPage('page CSS removed'))
-        await waitForFile(fixture.patchesPath, (source) => source.includes('page CSS removed'), maximumWaitAttempts)
+        await editPage(fixture, 'page CSS removed')
         assert.equal(await readFile(pagePath, 'utf8'), '')
         assert.equal(await readFile(globalPath, 'utf8'), initialGlobalCss)
         assert.equal((await stat(unchangedPath)).ino, unchangedInode)
@@ -954,11 +971,8 @@ test('keeps last valid Page CSS and publishes contiguous JavaScript patches thro
     assert.equal(await readFile(fixture.infoPath, 'utf8'), infoSource)
     assert.equal(await readFile(fixture.appStylePath, 'utf8'), appStyle)
 
-    await saveWatchedSource(fixture.pagePath, `import './index.css'\n${renderPage('CSS repair generation 1')}`)
-    const javaScriptPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('CSS repair generation 1'),
-        maximumWaitAttempts
+    const javaScriptPatches = await readPublication(fixture.patchesPath, 'CSS repair generation 1', () =>
+        saveWatchedSource(fixture.pagePath, `import './index.css'\n${renderPage('CSS repair generation 1')}`)
     )
     assert.equal(await readFile(outputPath, 'utf8'), lastValidCss)
     const javaScriptSeq = patchFrontier(javaScriptPatches, 0)
@@ -1008,14 +1022,8 @@ test('compiles complete saves and publishes React Refresh with custom filters', 
 
     for (const marker of ['a longer source generation', 'short save', 'the final page generation']) {
         const previousScans = scanned.length
-        const saved = renderPage(marker)
-        await saveWatchedSource(fixture.pagePath, saved)
-        const publishedPatches = await waitForFile(
-            fixture.patchesPath,
-            (source) => source.includes(marker),
-            maximumWaitAttempts
-        )
-        assert.deepEqual(new Set(scanned.slice(previousScans)), new Set([saved]))
+        const publishedPatches = await editPage(fixture, marker)
+        assert.deepEqual(new Set(scanned.slice(previousScans)), new Set([renderPage(marker)]))
         patchFrontier(publishedPatches, 0)
         assert.match(publishedPatches, /\$RefreshReg\$/)
         assert.doesNotMatch(publishedPatches, /window\.\$RefreshReg\$/)
@@ -1040,12 +1048,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         maximumWaitAttempts
     )
 
-    await saveWatchedSource(fixture.pagePath, renderPage('hot generation 1'))
-    const firstPublishedPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('hot generation 1'),
-        maximumWaitAttempts
-    )
+    const firstPublishedPatches = await editPage(fixture, 'hot generation 1')
     const firstPatches = await waitForStableFile(
         fixture.patchesPath,
         firstPublishedPatches,
@@ -1061,12 +1064,7 @@ test('publishes and acknowledges cumulative wx patches without replacing the App
         seq: Math.max(...sequences)
     })
 
-    await saveWatchedSource(fixture.pagePath, renderPage('hot generation 2'))
-    const secondPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('hot generation 2'),
-        maximumWaitAttempts
-    )
+    const secondPatches = await editPage(fixture, 'hot generation 2')
 
     assert.doesNotMatch(secondPatches, /hot generation 1/)
     assert.equal(await readFile(fixture.infoPath, 'utf8'), initialInfoSource)
@@ -1096,12 +1094,7 @@ test('a Vite restart removes obsolete files and publishes a new baseline before 
     const next = parseHmrInfo(await waitForFile(fixture.infoPath, (source) => source !== initial, maximumWaitAttempts))
     assert.equal(await readExistingFile(sentinel), undefined)
     await waitForFile(fixture.appStylePath, (source) => source.includes(next.buildId), maximumWaitAttempts)
-    await saveWatchedSource(fixture.pagePath, renderPage('edit after server restart'))
-    const patches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('edit after server restart'),
-        maximumWaitAttempts
-    )
+    const patches = await editPage(fixture, 'edit after server restart')
     assert.match(patches, /\{seq: 1,/)
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, next.buildId)
 })
@@ -1112,8 +1105,7 @@ test('startup rebuilds after one published patch even when its complete history 
     const info = parseHmrInfo(
         await waitForFile(fixture.infoPath, (source) => source.includes('buildId'), maximumWaitAttempts)
     )
-    await saveWatchedSource(fixture.pagePath, renderPage('applied before OPEN'))
-    await waitForFile(fixture.patchesPath, (source) => source.includes('applied before OPEN'), maximumWaitAttempts)
+    await editPage(fixture, 'applied before OPEN')
     // No ACK was sent: retaining every patch must not turn startup into a replay optimization.
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'startup' })
     const freshInfo = parseHmrInfo(
@@ -1130,12 +1122,7 @@ test('startup rebuilds after one published patch even when its complete history 
     // Baseline-only startup and delayed startup from the previous build must not cause a rebuild loop.
     await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
     await fixture.sendReport(freshInfo, { buildId: info.buildId, kind: 'startup' })
-    await saveWatchedSource(fixture.pagePath, renderPage('edit on the fresh baseline'))
-    await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('edit on the fresh baseline'),
-        maximumWaitAttempts
-    )
+    await editPage(fixture, 'edit on the fresh baseline')
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, freshInfo.buildId)
 })
 
@@ -1148,17 +1135,13 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
     const initialSource = await readFile(fixture.infoPath, 'utf8')
     const info = parseHmrInfo(initialSource)
 
-    async function editPage(generation: number): Promise<string> {
-        const text = marker(generation)
-        await saveWatchedSource(fixture.pagePath, renderPage(text))
-        return waitForFile(fixture.patchesPath, (source) => source.includes(text), maximumWaitAttempts)
-    }
+    const editGeneration = (generation: number) => editPage(fixture, marker(generation))
 
-    const firstSeq = patchFrontier(await editPage(1), 0)
+    const firstSeq = patchFrontier(await editGeneration(1), 0)
     await fixture.sendReport(info, { buildId: info.buildId, kind: 'applied', seq: firstSeq })
 
-    const secondSeq = patchFrontier(await editPage(2), firstSeq)
-    const batch = await editPage(3)
+    const secondSeq = patchFrontier(await editGeneration(2), firstSeq)
+    const batch = await editGeneration(3)
     assert.ok(batch.includes(marker(2)), 'Retain the unacknowledged generation')
     const lastSeq = patchFrontier(batch, firstSeq)
     assert.ok(lastSeq > secondSeq)
@@ -1174,7 +1157,7 @@ test('Compile after acknowledged patch batches rebuilds the baseline and resumes
     assert.deepEqual(patchSequences(await readFile(fixture.patchesPath, 'utf8')), [])
 
     await fixture.sendReport(freshInfo, { buildId: freshInfo.buildId, kind: 'startup' })
-    patchFrontier(await editPage(4), 0)
+    patchFrontier(await editGeneration(4), 0)
     assert.equal(parseHmrInfo(await readFile(fixture.infoPath, 'utf8')).buildId, freshInfo.buildId)
 })
 
@@ -1310,13 +1293,7 @@ test('prints physical project paths without compromising later patch publication
     assert.match(devToolsOutput, /Mini Program project.*: \./)
     assert.match(devToolsOutput, /Mini Program project.*: \.\./)
 
-    await saveWatchedSource(fixture.pagePath, renderPage('healthy generation after invalid control traffic'))
-    const patches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('healthy generation after invalid control traffic'),
-        maximumWaitAttempts
-    )
-    assert.match(patches, /healthy generation after invalid control traffic/)
+    await editPage(fixture, 'healthy generation after invalid control traffic')
 })
 
 test('preserves live files and directory identities across patches and recovery builds', async (context) => {
@@ -1339,12 +1316,7 @@ test('preserves live files and directory identities across patches and recovery 
     assert.ok(initialFiles.includes(path.join('common', 'vpt-transport.js')), JSON.stringify(initialFiles))
     assert.ok(initialFiles.includes(path.join('common', 'vpt-global.js')), JSON.stringify(initialFiles))
 
-    await saveWatchedSource(fixture.pagePath, renderPage('changed before complete build'))
-    await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('changed before complete build'),
-        maximumWaitAttempts
-    )
+    await editPage(fixture, 'changed before complete build')
     assert.equal(await readFile(obsoleteFile, 'utf8'), 'live session file', 'Patches must not clean output')
     assert.ok((await readFile(fixture.appStylePath, 'utf8')).includes(initialInfo.buildId))
     await fixture.sendReport(initialInfo, {
@@ -1420,12 +1392,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
     assert.ok(engine)
     await engine.ensureCurrentBuildFinish()
 
-    await saveWatchedSource(fixture.pagePath, renderPage('rebuild generation 1'))
-    const firstPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('rebuild generation 1'),
-        maximumWaitAttempts
-    )
+    const firstPatches = await editPage(fixture, 'rebuild generation 1')
     assert.match(firstPatches, new RegExp(`buildId: ${JSON.stringify(nextInfo.buildId)}`))
 
     await fixture.sendReport(nextInfo, {
@@ -1434,12 +1401,7 @@ test('rotates build identity on a current rebuild report and rejects delayed old
         seq: Number.MAX_SAFE_INTEGER
     })
 
-    await saveWatchedSource(fixture.pagePath, renderPage('rebuild generation 2'))
-    const secondPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('rebuild generation 2'),
-        maximumWaitAttempts
-    )
+    const secondPatches = await editPage(fixture, 'rebuild generation 2')
     assert.match(secondPatches, /rebuild generation 1/, 'A stale receipt must not prune the active patch range')
     assert.equal(await readFile(fixture.infoPath, 'utf8'), nextInfoSource)
 })
@@ -1494,12 +1456,7 @@ test('recovers a republished Page capsule without invalidating the native shell'
         maximumWaitAttempts
     )
     // With the same watched dependency, a healthy edit leaves the capsule's output unchanged; Rolldown suppresses it.
-    await saveWatchedSource(fixture.pagePath, renderPage('capsule generation 1'))
-    const healthyPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('capsule generation 1'),
-        maximumWaitAttempts
-    )
+    const healthyPatches = await editPage(fixture, 'capsule generation 1')
     assert.doesNotMatch(healthyPatches, /changedIds: \[[^\]]*"src\/runtime\/mini\/capsule\/page\.ts\?route=/)
 
     // A failed partial scan retains the old graph and queues the affected modules for retry.
@@ -1511,12 +1468,7 @@ test('recovers a republished Page capsule without invalidating the native shell'
     )
 
     assert.equal(await readFile(fixture.patchesPath, 'utf8'), healthyPatches)
-    await saveWatchedSource(fixture.pagePath, renderPage('capsule generation 3'))
-    const recoveredPatches = await waitForFile(
-        fixture.patchesPath,
-        (source) => source.includes('capsule generation 3'),
-        maximumWaitAttempts
-    )
+    const recoveredPatches = await editPage(fixture, 'capsule generation 3')
 
     const recoveredPatch = recoveredPatches
         .split(/(?=\{seq: \d+, changedIds:)/)
