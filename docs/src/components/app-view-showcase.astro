@@ -70,7 +70,9 @@ import HomeSectionHeading from './home-section-heading.astro'
                                 <span class="capsule-close"></span>
                             </span>
                         </header>
-                        <div class="page-aperture" aria-hidden="true"></div>
+                        <div class="page-aperture" aria-hidden="true">
+                            <article class="demo-page phone-page"></article>
+                        </div>
                         <nav class="app-tabs" aria-label="页面导航">
                             <button type="button" data-select-page="home">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 10 8-7 8 7v10h-5v-6H9v6H4Z" /></svg>
@@ -183,15 +185,6 @@ import HomeSectionHeading from './home-section-heading.astro'
 
     function isPageId(value: string | undefined): value is PageId {
         return value === 'home' || value === 'discover' || value === 'profile'
-    }
-
-    function createPhonePage(pageCard: HTMLElement): HTMLElement {
-        const phonePage = document.createElement('article')
-        phonePage.className = pageCard.className
-        phonePage.classList.replace('page-card', 'phone-page')
-        phonePage.replaceChildren(...Array.from(pageCard.childNodes, (child) => child.cloneNode(true)))
-        requireDeckElement<HTMLButtonElement>(phonePage, '.card-select').remove()
-        return phonePage
     }
 
     interface CardGesture {
@@ -330,8 +323,10 @@ import HomeSectionHeading from './home-section-heading.astro'
 
         private renderPhonePage(page: PageId): void {
             const pageCard = requireDeckElement<HTMLElement>(this, `[data-page-card="${page}"]`)
-            // The inert mirror keeps the phone populated while its source card moves around the deck.
-            requireDeckElement<HTMLElement>(this, '.page-aperture').replaceChildren(createPhonePage(pageCard))
+            // The Astro-rendered mirror keeps its scoped styles while the selected card moves.
+            const phonePage = requireDeckElement<HTMLElement>(this, '.phone-page')
+            const content = pageCard.querySelectorAll(':scope > :not(.card-select)')
+            phonePage.replaceChildren(...Array.from(content, (child) => child.cloneNode(true)))
         }
 
         private animatePhone(pageOffset: -1 | 1): void {
