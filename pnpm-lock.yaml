@@ -192,9 +192,8 @@ overrides:
   '@tarojs/helper@4.3.3>esbuild': '-'
   '@tarojs/helper@4.3.3>@swc/core': '-'
   '@tarojs/helper@4.3.3>@swc/register': '-'
-  test-exclude@8.0.0>glob: 14.0.9
-  test-exclude@8.0.0>minimatch: 11.0.30
-  glob@14.0.9>minimatch: 11.0.30
+  test-exclude@8.0.0>glob: 15.0.20
+  test-exclude@8.0.0>minimatch: 11.0.31
   '@astrojs/starlight@0.43.4>@astrojs/markdown-satteri': ^0.5.1
   svgo@4.1.0>css-what: 8.1.0
   svgo@4.1.0>css-select: 7.0.0
@@ -454,10 +453,10 @@ importers:
         version: 7.4.0(supports-color@7.2.0)
       '@astrojs/starlight':
         specifier: ^0.43.4
-        version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))(supports-color@7.2.0)(typescript@7.1.2)
+        version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))(supports-color@7.2.0)(typescript@7.1.2)
       astro:
-        specifier: ^7.5.4
-        version: 7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
+        specifier: ^7.5.5
+        version: 7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
       canvas-confetti:
         specifier: ^1.9.4
         version: 1.9.4(patch_hash=3f4a594e24a7e49abb6d1e667918977b4679fe1b93dc4e9efe04f87e9539ea36)
@@ -465,8 +464,8 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(supports-color@7.2.0)
       remark-mdx:
-        specifier: ^3.1.1
-        version: 3.1.1(supports-color@7.2.0)
+        specifier: ^3.2.0
+        version: 3.2.0(supports-color@7.2.0)
       remark-parse:
         specifier: ^11.0.0
         version: 11.0.0(supports-color@7.2.0)
@@ -692,8 +691,8 @@ importers:
         specifier: 8.0.0
         version: 8.0.0
       '@weapp-tailwindcss/postcss':
-        specifier: 4.1.3
-        version: 4.1.3(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)
+        specifier: 4.1.4
+        version: 4.1.4(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)
       c8:
         specifier: ^12.0.0
         version: 12.0.0
@@ -813,8 +812,8 @@ packages:
     resolution: {integrity: sha512-jMrUEpFDarDO1KWPvVc9eSa8DSfwBlwEOHwX+8zvZQpiqXRGDxFnOXHsYqV6DP7w+0qIgTr98gS1GdQlm8ypWg==}
     engines: {node: '>=22.23.4'}
 
-  '@astrojs/runtime@0.1.6':
-    resolution: {integrity: sha512-2dSMqpnu3/M7bNoPtl+JsZFmPduGdjD15FGOJ7q3P/biFbTWQdhyri1UjZtsyYr/uICptB4Cwzgrwbgd6SRkDg==}
+  '@astrojs/runtime@0.1.7':
+    resolution: {integrity: sha512-soDcf4W4YUNhbH1v5KnDvIacVBVWOI1hfnsKxUhdVlD6Nq+JepvVJg4AYp4Yfj9Re49UtWQcIl3lTEPzWfJa2Q==}
 
   '@astrojs/sitemap@3.7.8':
     resolution: {integrity: sha512-lr8eMIai3zuuLKhDMFsiCyw7TzE4yZnoVD75Y8rXRCADeRepu+vVYFHCjFWLy0W2CYHoGALjgHHANCme/9QU0A==}
@@ -1876,8 +1875,8 @@ packages:
     resolution: {integrity: sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ==}
     engines: {node: '>=20.0.0'}
 
-  '@mdx-js/mdx@3.1.1':
-    resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
+  '@mdx-js/mdx@3.2.0':
+    resolution: {integrity: sha512-9YUO9LrgMSvsroVtfJJdwCe0j9Ol15g6G9JHn4tQMkanl1Vz3+EtfUTQNnIb1uZi4O+TX9KXJPGaj3YAuQafGg==}
 
   '@napi-rs/wasm-runtime@1.3.1':
     resolution: {integrity: sha512-HwDMQm8QfcE7bkg1ufyYB6N+cQ6weleHcU7WDwqviUmO5NLdxQCVd+TSXuLuor5moiGiH74mYsJUNhyI21wjzQ==}
@@ -2630,54 +2629,54 @@ packages:
   '@weapp-tailwindcss/escape@0.0.2':
     resolution: {integrity: sha512-CXzC28KaICtqxq7H4mmyaZ/s4ORuA1ZesQeQcyv/ipZoDjUbCiQHTPu0gye3bU6J94WPjc2+THwXiq4utxqDiA==}
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.8.3':
-    resolution: {integrity: sha512-ykAmEcsLejRill6YpVieSYQox3cVmsI6asZ67uI4cQ8IaoqiF55/AHFco13f3zcQSbo7OOf/E9U3eoR8+pY1GA==}
+  '@weapp-tailwindcss/native-darwin-arm64@5.9.0':
+    resolution: {integrity: sha512-t2N8FAkh7wBiND8pQLWVDtp1gPvLMXqjYosL9NpSV74SSKjhgn1njrcj5ipHB+bQUKTy3H0aO80F2NYEL+EFWA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-darwin-x64@5.8.3':
-    resolution: {integrity: sha512-xMvGw9rNk3kyAtaJTILFEyi2k1PZmvtaOCoiLJCczPoKoe36vYKTXnQqTthhSDMhFbwF5nM4laOboFmwA84lJg==}
+  '@weapp-tailwindcss/native-darwin-x64@5.9.0':
+    resolution: {integrity: sha512-H1/UOEmFppEZub5yYfhZ6OtxgZTLSl6zcvT3UJXlaDwCS3kuHm8GwBnWf/kvPrkrVCH5y6s3qVahivjhNAL4jQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.3':
-    resolution: {integrity: sha512-Rnah6GMxgb6pAYBPd3UColah+0EBdvvF6duyGcJFTXjtr+O5VqjLUYH0q8Es4wV+cug9ya6eHW8LTp4eUIZOKQ==}
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.0':
+    resolution: {integrity: sha512-b5gMTJMX1D1MzKoRnsK60Y1twHDc/vkmpodzezgD4ly8aOcbG7rVg1eEvb20MQDOcB3EZ7iOGEEveFlFdzbIbg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.3':
-    resolution: {integrity: sha512-rvQyyK/JCozRHnHz0/Z9SYQUYS09uQ6sUqeg0H+zEBT4st6W2x9RMbnaFuzKNEbRiQhmkmPowYK0PJsIPxtCIQ==}
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.0':
+    resolution: {integrity: sha512-i+vY31IUxY8l+RNxt8NDfgoNQfXzq4eBrxPmHF4ejfkB2f8rCosyhywpL8JSCR4FjRgHX/IPgsGaRPwwMsKCZw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.3':
-    resolution: {integrity: sha512-qtZMwyIj7m5pAvPhaylQ0xjD+YZmt/Omaajjf9lSEsI1ow/XMXiE5DBHdqNRf85wBxCK+q8hP3JjOleWIfhSug==}
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.0':
+    resolution: {integrity: sha512-FoSftJ7muR6bMl8aG6E9ez0YQQ01kqbCxXeg0Nqo1oVnkUFkabRZYld02f1Nd8/y3KGQjZB6Q2RRrAn99uQ0mA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.8.3':
-    resolution: {integrity: sha512-nF4I6dThloHRMypH20jYnNgtcQBP57qdS9gNCLs67ftgyiJhRgd4JPASzFr99eicPa31fyZLV5gDbRoL/G11ew==}
+  '@weapp-tailwindcss/native-linux-x64-musl@5.9.0':
+    resolution: {integrity: sha512-aEOSceL/GOTL6pmg7i189DpJga1sok/7eNexzJ2eJwDk+GhDmQDvTGLUMSlMjrUusrv70MY8YXtojPLBhoBjuA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.3':
-    resolution: {integrity: sha512-PWa7eeudu+pJFdeTDQevvRtLwfwJal2Ctf8SqBMcfiE5Igzq3vlzJXA3IWWNM9vF9n6wfPViVG0NnbcdsaT1uA==}
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.0':
+    resolution: {integrity: sha512-nX6jrgdRWyJxzQeYRgEVEJm9mYnSiu+Ywns0x9a/O8OQylUUod0+19LWodWrXPcxYzX9/K1b3hmBHX3sCKMisA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [win32]
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.3':
-    resolution: {integrity: sha512-1yz9yGKlaDvTWMrT0N3u8qHXwdmkSVK/fBLliimgTM5J+1pPuqngcTijRK4K4x94NNxKw2xy7OyoX2uUTKjNKA==}
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.0':
+    resolution: {integrity: sha512-cre6ZK/1ayYRJ3sd59gVPX74uCx9ZQuZxz10zC2pQocfeitLeF9cSKHCtpW6SV0zsNvZrGJ4fBzgQvcY/FOQRA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
@@ -2688,8 +2687,8 @@ packages:
     peerDependencies:
       postcss: ^8.4.38
 
-  '@weapp-tailwindcss/postcss@4.1.3':
-    resolution: {integrity: sha512-FaH9ujutHa69uuN4NPmdo+hGZY4h1rX2qSd4I+X3l2zEq4kbA4kYxWAcsbgUJ71umr28CJFZbHmTCfACRW6oNg==}
+  '@weapp-tailwindcss/postcss@4.1.4':
+    resolution: {integrity: sha512-7M8+AEfx/ZVLy0MgoO22SztZf7RUnXpiJRzjAcT++KmkbDCReFiVXIZJa6cH03NjVlcmcuuhwB4CAvrIfv016A==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       lightningcss: ^1.33.0
@@ -2769,8 +2768,8 @@ packages:
     peerDependencies:
       astro: ^4.0.0-beta || ^5.0.0-beta || ^3.3.0 || ^6.0.0-beta || ^7.0.0
 
-  astro@7.5.4:
-    resolution: {integrity: sha512-q+je61ewsDfRQDfDWuK2SUetcvRPvmu93o8w89wuk7NePVxePsj9bthwViUsTmeLIdJ3rtBiPu8sAPdx/fGdaw==}
+  astro@7.5.5:
+    resolution: {integrity: sha512-vPxGQhnruSR17WgLkh49xVuyiJsj6FIhF/QYocqws2H4yK1I5td9LVAUOeVPORxXkw7s4qtsnzr9n7IXk6vgsw==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -3109,8 +3108,8 @@ packages:
     resolution: {integrity: sha512-2QF/g9/zTaPDc3BjNcVTGoBbXBgYfMTTceLaYcFJ/W9kggFUkhxD/hMEeuLKbugyef9SqAx8cpgwlIP/jinUTA==}
     engines: {node: '>=4'}
 
-  electron-to-chromium@1.5.515:
-    resolution: {integrity: sha512-WF3ablRiaduQgpJUG2CaaZE/mE9KoJJoe7vbcZ8SgxD1eo3iSEANlgo7UOl34qFxhsFjxq+/9AISR3ySEnrdqw==}
+  electron-to-chromium@1.5.516:
+    resolution: {integrity: sha512-qcVQGedSRCTGwKH73iaJeqt8zolKv69/exvw/V3bQrXvsMdlHtN39bQyXd9VbiqnItnpdrpB4Bod6+YSJHIRXg==}
 
   emoji-regex@10.6.0:
     resolution: {integrity: sha512-toUI84YS5YmxW219erniWD0CIVOo46xGKColeNQRgOzDorgBi1v4D71/OFzgD9GO2UGKIv1C3Sp8DAn0+j5w7A==}
@@ -3283,9 +3282,9 @@ packages:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
     engines: {node: '>= 6'}
 
-  glob@14.0.9:
-    resolution: {integrity: sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==}
-    engines: {node: 18 || 20 || >=22}
+  glob@15.0.20:
+    resolution: {integrity: sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==}
+    engines: {node: 20 || >=22}
 
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
@@ -3427,8 +3426,8 @@ packages:
   inline-style-parser@0.2.11:
     resolution: {integrity: sha512-3/nbHFzf1mNvNFGNHTRcBzNfoWCn6m388jFVDIn3clSp09NRhvN51skXZ7En4CFL2VuJQOseuBHiWdm8JHuaww==}
 
-  iron-webcrypto@1.2.2:
-    resolution: {integrity: sha512-vZ/7btuGd6tR4dqG3jofweqKdhv6MdTStoLGYlBDosMAOXjYYEMQnbqIcwWsE2ToWh2kZ9yTf8NpR/JWuaTqwA==}
+  iron-webcrypto@1.2.3:
+    resolution: {integrity: sha512-dZacR3tmhpKsChz9Z5DFzCohLaFFao2cLrzMKbQ2kcPdbzKqH36w6MOBEC0IqHqjWcYZ8Fk2PVxetBNW20cC6A==}
 
   is-alphabetical@2.0.1:
     resolution: {integrity: sha512-FWyyY60MeTNyeSRpkM2Iry0G9hpr7/9kD40mD/cGQEuilcZYS4okz8SN2Q6rLCJ8gbCt6fN+rC+6tMGS99LaxQ==}
@@ -3864,13 +3863,9 @@ packages:
     resolution: {integrity: sha512-OqbOk5oEQeAZ8WXWydlu9HJjz9WVdEIvamMCcXmuqUYjTknH/sqsWvhQ3vgwKFRR1HpjvNBKQ37nbJgYzGqGcg==}
     engines: {node: '>=6'}
 
-  minimatch@11.0.30:
-    resolution: {integrity: sha512-7jF/p7FDA/FuNluiP75H1ZBHTpJLQNAVOv4GLorK2Dua+jONERuMawbEJ3Za5UHmK4RxIe4Nth/44zpMQDD+uw==}
+  minimatch@11.0.31:
+    resolution: {integrity: sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==}
     engines: {node: 20 || >=22}
-
-  minipass@7.1.3:
-    resolution: {integrity: sha512-tEBHqDnIoM/1rXME1zgka9g6Q2lcoCkxHLuc7ODJ5BxbP5d4c2Z5cGgtXAku59200Cx7diuHTOYfSBD8n6mm8A==}
-    engines: {node: '>=16 || 14 >=14.17'}
 
   mobile-detect@1.4.5:
     resolution: {integrity: sha512-yc0LhH6tItlvfLBugVUEtgawwFU2sIe+cSdmRJJCTMZ5GEJyLxNyC/NIOAOGk67Fa8GNpOttO3Xz/1bHpXFD/g==}
@@ -4019,9 +4014,9 @@ packages:
   path-parse@1.0.7:
     resolution: {integrity: sha512-LDJzPVEEEPR+y48z93A0Ed0yXb8pAByGWo/k5YYdYgpY2/2EsOsksJrq7lOHxryrVOn1ejG6oAp8ahvOIQD8sw==}
 
-  path-scurry@3.0.3:
-    resolution: {integrity: sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==}
-    engines: {node: 18 || 20 || >=22}
+  path-scurry@4.1.8:
+    resolution: {integrity: sha512-Mv6fY5Eyc8PaF4BzBYbAWaTzpcF8nEzFF9O6hRVuiPI7TdJg5HYVtqgkilP8HbGAHpfHzI5jtlaB8GDKFMAr3Q==}
+    engines: {node: 20 || >=22}
 
   path-to-regexp@6.3.0:
     resolution: {integrity: sha512-Yhpw4T9C6hPpgPeA28us07OJeqZ5EzQTkbfwuhsUg0c237RomFoETJgmp2sa3F/41gfLE6G5cqcYwznmeEeOlQ==}
@@ -4384,8 +4379,8 @@ packages:
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
 
-  remark-mdx@3.1.1:
-    resolution: {integrity: sha512-Pjj2IYlUY3+D8x00UJsIOg5BEvfMyeI+2uLPn9VO9Wg4MEtN/VTIq2NEJQfde9PnX15KgtHyl9S0BcTnWrIuWg==}
+  remark-mdx@3.2.0:
+    resolution: {integrity: sha512-FVeitgO1LXuJEzBS5gTloAaXCV4kXAbQbAa4W5jRrP/m1dMBoe9b2WP6NGqT6XGoreFI48/xsfPAaWtCrBYfwA==}
 
   remark-parse@11.0.0:
     resolution: {integrity: sha512-FCxlKLNGknS5ba/1lmpYijMUzX2esxW5xQqjWxw2eHFfS2MSdaHVINFmhjo+qN1WhZhNimq0dZATN9pH0IDrpA==}
@@ -4620,11 +4615,11 @@ packages:
     resolution: {integrity: sha512-K8uXsBZU6ME97Ia3xbBge8IRCnR1lOmIILzvY/jGVic7dSTQ530s3uO8RvXbPUtkkXLWIwmZLRPbtDxRWVAFdg==}
     engines: {node: '>= 4.7.0'}
 
-  tailwindcss-config@2.0.9:
-    resolution: {integrity: sha512-DH5FSb4oYTY05/jfOnpqXptOvaGzttrqxNoO7TFlA5ZEy6gluZ0A3SKHeuXr3K79oyCAJmjGfWItcFEBh7yI7w==}
+  tailwindcss-config@3.0.0:
+    resolution: {integrity: sha512-u55By3tMKRpjMLvq/HTXX0DxIb+XC+OQeEC37D9NnkE8a0KGhPazFYLt+dPFOjizDPkSIfV16ALczlu4PX1oow==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      tailwindcss: ^3.0.0 || ^4.0.0
+      tailwindcss: ^4.0.0
 
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
@@ -5046,7 +5041,7 @@ snapshots:
     dependencies:
       '@astrojs/internal-helpers': 0.14.1
       '@astrojs/prism': 4.1.2
-      '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
+      '@mdx-js/mdx': 3.2.0(supports-color@7.2.0)
       acorn: 8.19.2
       estree-util-visit: 2.0.0
       github-slugger: 2.0.0
@@ -5076,11 +5071,11 @@ snapshots:
       github-slugger: 2.0.0
       satteri: 0.11.7
 
-  '@astrojs/mdx@8.2.1(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@astrojs/markdown-satteri@0.5.1)(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
+  '@astrojs/mdx@8.2.1(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@astrojs/markdown-satteri@0.5.1)(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
     dependencies:
       '@astrojs/internal-helpers': 0.14.1
       '@astrojs/markdown-satteri': 0.5.1
-      astro: 7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
+      astro: 7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
       es-module-lexer: 3.0.6
     optionalDependencies:
       '@astrojs/markdown-remark': 7.4.0(supports-color@7.2.0)
@@ -5089,7 +5084,7 @@ snapshots:
     dependencies:
       prismjs: 1.30.0
 
-  '@astrojs/runtime@0.1.6':
+  '@astrojs/runtime@0.1.7':
     dependencies:
       '@oslojs/encoding': 1.1.0
       clsx: 2.1.1
@@ -5099,16 +5094,16 @@ snapshots:
       sitemap: 10.0.0
       zod: 4.6.7
 
-  '@astrojs/starlight@0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))(supports-color@7.2.0)(typescript@7.1.2)':
+  '@astrojs/starlight@0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))(supports-color@7.2.0)(typescript@7.1.2)':
     dependencies:
       '@astrojs/markdown-satteri': 0.5.1
-      '@astrojs/mdx': 8.2.1(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@astrojs/markdown-satteri@0.5.1)(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
+      '@astrojs/mdx': 8.2.1(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@astrojs/markdown-satteri@0.5.1)(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       '@astrojs/sitemap': 3.7.8
       '@pagefind/default-ui': 1.6.0
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
-      astro: 7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
-      astro-expressive-code: 0.44.4(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
+      astro: 7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
+      astro-expressive-code: 0.44.4(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       bcp-47: 2.1.2
       hast-util-format: 1.1.0
       hast-util-select: 6.0.5
@@ -5145,7 +5140,7 @@ snapshots:
     dependencies:
       '@astrojs/compiler-rs': 0.6.0
       '@astrojs/internal-helpers': 0.14.1
-      '@astrojs/runtime': 0.1.6
+      '@astrojs/runtime': 0.1.7
       common-ancestor-path: 2.0.0
       devalue: 6.0.4
       magic-string: 1.5.4
@@ -6215,12 +6210,14 @@ snapshots:
       tinyglobby: 0.2.17
       yaml: 2.9.1
 
-  '@mdx-js/mdx@3.1.1(supports-color@7.2.0)':
+  '@mdx-js/mdx@3.2.0(supports-color@7.2.0)':
     dependencies:
       '@types/estree': 1.0.11
       '@types/estree-jsx': 1.0.5
       '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
       '@types/mdx': 2.0.14
+      '@types/unist': 3.0.3
       acorn: 8.19.2
       collapse-white-space: 2.1.0
       devlop: 1.1.0
@@ -6233,10 +6230,10 @@ snapshots:
       recma-jsx: 1.0.1(acorn@8.19.2)
       recma-stringify: 1.0.0
       rehype-recma: 1.0.0(supports-color@7.2.0)
-      remark-mdx: 3.1.1(supports-color@7.2.0)
+      remark-mdx: 3.2.0(supports-color@7.2.0)
       remark-parse: 11.0.0(supports-color@7.2.0)
       remark-rehype: 11.1.2
-      source-map: 0.7.6
+      source-map: 0.8.0
       unified: 11.0.5
       unist-util-position-from-estree: 2.0.0
       unist-util-stringify-position: 4.0.0
@@ -6908,28 +6905,28 @@ snapshots:
 
   '@weapp-tailwindcss/escape@0.0.2': {}
 
-  '@weapp-tailwindcss/native-darwin-arm64@5.8.3':
+  '@weapp-tailwindcss/native-darwin-arm64@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-darwin-x64@5.8.3':
+  '@weapp-tailwindcss/native-darwin-x64@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-gnu@5.8.3':
+  '@weapp-tailwindcss/native-linux-arm64-gnu@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-arm64-musl@5.8.3':
+  '@weapp-tailwindcss/native-linux-arm64-musl@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-gnu@5.8.3':
+  '@weapp-tailwindcss/native-linux-x64-gnu@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-linux-x64-musl@5.8.3':
+  '@weapp-tailwindcss/native-linux-x64-musl@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-arm64-msvc@5.8.3':
+  '@weapp-tailwindcss/native-win32-arm64-msvc@5.9.0':
     optional: true
 
-  '@weapp-tailwindcss/native-win32-x64-msvc@5.8.3':
+  '@weapp-tailwindcss/native-win32-x64-msvc@5.9.0':
     optional: true
 
   '@weapp-tailwindcss/postcss-calc@1.0.18(postcss@8.5.35)':
@@ -6938,7 +6935,7 @@ snapshots:
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
 
-  '@weapp-tailwindcss/postcss@4.1.3(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)':
+  '@weapp-tailwindcss/postcss@4.1.4(jiti@2.7.0)(lightningcss@1.33.0)(tailwindcss@4.3.5)(yaml@2.9.1)':
     dependencies:
       '@csstools/css-color-parser': 4.2.8(@csstools/css-parser-algorithms@4.0.3(@csstools/css-tokenizer@4.0.3))(@csstools/css-tokenizer@4.0.3)
       '@csstools/css-parser-algorithms': 4.0.3(@csstools/css-tokenizer@4.0.3)
@@ -6960,16 +6957,16 @@ snapshots:
       postcss-scss: 4.0.9(postcss@8.5.35)
       postcss-selector-parser: 7.2.1
       postcss-value-parser: 4.2.0
-      tailwindcss-config: 2.0.9(tailwindcss@4.3.5)
+      tailwindcss-config: 3.0.0(tailwindcss@4.3.5)
     optionalDependencies:
-      '@weapp-tailwindcss/native-darwin-arm64': 5.8.3
-      '@weapp-tailwindcss/native-darwin-x64': 5.8.3
-      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.8.3
-      '@weapp-tailwindcss/native-linux-arm64-musl': 5.8.3
-      '@weapp-tailwindcss/native-linux-x64-gnu': 5.8.3
-      '@weapp-tailwindcss/native-linux-x64-musl': 5.8.3
-      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.8.3
-      '@weapp-tailwindcss/native-win32-x64-msvc': 5.8.3
+      '@weapp-tailwindcss/native-darwin-arm64': 5.9.0
+      '@weapp-tailwindcss/native-darwin-x64': 5.9.0
+      '@weapp-tailwindcss/native-linux-arm64-gnu': 5.9.0
+      '@weapp-tailwindcss/native-linux-arm64-musl': 5.9.0
+      '@weapp-tailwindcss/native-linux-x64-gnu': 5.9.0
+      '@weapp-tailwindcss/native-linux-x64-musl': 5.9.0
+      '@weapp-tailwindcss/native-win32-arm64-msvc': 5.9.0
+      '@weapp-tailwindcss/native-win32-x64-msvc': 5.9.0
       lightningcss: 1.33.0
     transitivePeerDependencies:
       - jiti
@@ -7032,18 +7029,18 @@ snapshots:
 
   astring@1.9.0: {}
 
-  astro-expressive-code@0.44.4(astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)):
+  astro-expressive-code@0.44.4(astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)):
     dependencies:
-      astro: 7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
+      astro: 7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
       rehype-expressive-code: 0.44.4
       url-extras: 0.1.0
 
-  astro@7.5.4(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1):
+  astro@7.5.5(@astrojs/markdown-remark@7.4.0(supports-color@7.2.0))(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0
       '@astrojs/internal-helpers': 0.14.1
       '@astrojs/markdown-satteri': 0.5.1
-      '@astrojs/runtime': 0.1.6
+      '@astrojs/runtime': 0.1.7
       '@astrojs/telemetry': 3.4.2
       '@astrojs/vite-plugin-astro': 0.1.9(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       '@capsizecss/unpack': 4.0.1
@@ -7180,7 +7177,7 @@ snapshots:
     dependencies:
       baseline-browser-mapping: 2.11.46
       caniuse-lite: 1.0.30001835
-      electron-to-chromium: 1.5.515
+      electron-to-chromium: 1.5.516
       node-releases: 2.0.71
       update-browserslist-db: 1.4.1(browserslist@4.30.0)
 
@@ -7455,7 +7452,7 @@ snapshots:
 
   dset@3.1.4: {}
 
-  electron-to-chromium@1.5.515: {}
+  electron-to-chromium@1.5.516: {}
 
   emoji-regex@10.6.0: {}
 
@@ -7617,11 +7614,10 @@ snapshots:
     dependencies:
       is-glob: 4.0.3
 
-  glob@14.0.9:
+  glob@15.0.20:
     dependencies:
-      minimatch: 11.0.30
-      minipass: 7.1.3
-      path-scurry: 3.0.3
+      minimatch: 11.0.31
+      path-scurry: 4.1.8
 
   graceful-fs@4.2.12: {}
 
@@ -7631,7 +7627,7 @@ snapshots:
       crossws: 0.3.5
       defu: 6.1.7
       destr: 2.0.5
-      iron-webcrypto: 1.2.2
+      iron-webcrypto: 1.2.3
       node-mock-http: 1.0.5
       radix3: 1.1.2
       ufo: 1.6.4
@@ -7880,7 +7876,7 @@ snapshots:
 
   inline-style-parser@0.2.11: {}
 
-  iron-webcrypto@1.2.2: {}
+  iron-webcrypto@1.2.3: {}
 
   is-alphabetical@2.0.1: {}
 
@@ -8561,12 +8557,10 @@ snapshots:
 
   mimic-fn@2.1.0: {}
 
-  minimatch@11.0.30:
+  minimatch@11.0.31:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
-
-  minipass@7.1.3: {}
 
   mobile-detect@1.4.5: {}
 
@@ -8717,10 +8711,7 @@ snapshots:
 
   path-parse@1.0.7: {}
 
-  path-scurry@3.0.3:
-    dependencies:
-      lru-cache: 11.6.8
-      minipass: 7.1.3
+  path-scurry@4.1.8: {}
 
   path-to-regexp@6.3.0: {}
 
@@ -9175,7 +9166,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  remark-mdx@3.1.1(supports-color@7.2.0):
+  remark-mdx@3.2.0(supports-color@7.2.0):
     dependencies:
       mdast-util-mdx: 3.0.0(supports-color@7.2.0)
       micromark-extension-mdxjs: 3.0.0
@@ -9508,7 +9499,7 @@ snapshots:
 
   swiper@12.2.0: {}
 
-  tailwindcss-config@2.0.9(tailwindcss@4.3.5):
+  tailwindcss-config@3.0.0(tailwindcss@4.3.5):
     dependencies:
       '@weapp-tailwindcss/shared': 2.0.5
       jiti: 2.7.0
@@ -9522,8 +9513,8 @@ snapshots:
   test-exclude@8.0.0:
     dependencies:
       '@istanbuljs/schema': 0.1.6
-      glob: 14.0.9
-      minimatch: 11.0.30
+      glob: 15.0.20
+      minimatch: 11.0.31
 
   tiny-case@1.0.3: {}
 
