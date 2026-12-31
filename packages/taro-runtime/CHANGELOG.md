@@ -1,5 +1,21 @@
 # vite-plugin-taro-runtime
 
+## 0.8.21
+
+### 变更
+
+- 65140eda：小程序 React Fast Refresh 后，`useRouter()` 保留各页面实例挂载时的路由参数，`useRouter(true)` 继续跟随当前页面。
+- e5c58756：运行时升级至 Taro `4.4.0`，小程序的 `pxTransform` 保留输入的小数部分参与换算。新增 `vite-plugin-taro-runtime/runtime/raf` 入口，供小程序启动时使用 Taro 的动画帧调度器。
+- e5c58756：H5 支持 `previewMedia`、`compressImage`、`getRecorderManager` 以及批量读写缓存等 API。
+- 1b3210e6：H5 日历导出依赖 `ics` 更新至 `^3.14.1`。
+- e5c58756：运行时要求 Node.js `>=22.13.0`。
+
+### 升级说明
+
+运行时随插件从 `0.8.20` 自动升级到 `0.8.21`。使用插件的项目请执行 `pnpm add -D --save-exact vite-plugin-taro@0.8.21`。
+
+直接依赖运行时的项目请执行 `pnpm add --save-exact vite-plugin-taro-runtime@0.8.21`。如果 Node.js 版本低于 `22.13.0`，请先升级 Node.js。
+
 ## 0.8.20
 
 ### 变更

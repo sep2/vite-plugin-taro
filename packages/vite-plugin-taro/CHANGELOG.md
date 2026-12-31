@@ -1,5 +1,22 @@
 # vite-plugin-taro
 
+## 0.8.21
+
+### 变更
+
+- e5c58756：内置 Taro 升级至 `4.4.0`。小程序的 `pxTransform` 按原始小数值换算尺寸，例如在 2 倍比例下，`pxTransform(12.5)` 返回 `25rpx`。H5 新增媒体预览、图片压缩、录音和批量读写缓存等能力。
+- e5c58756：微信小程序生成的 WXML 对每个节点的 `id`、`data-sid` 和同名原生事件只绑定一次。
+- 65140eda：小程序执行 React Fast Refresh 时，同一路径的多个页面实例各自保留打开时的路由参数，包括处于后台的页面。
+- 78c7d2d2：小程序样式处理器 `@weapp-tailwindcss/postcss` 更新至 `4.1.4`。
+
+### 升级说明
+
+从 `0.8.20` 升级到 `0.8.21`。如果项目通过 `overrides` 或 `resolutions` 固定了 `@tarojs/shared`，请同步更新至 `4.4.0`。
+
+```sh
+pnpm add -D --save-exact vite-plugin-taro@0.8.21
+```
+
 ## 0.8.20
 
 ### 变更
