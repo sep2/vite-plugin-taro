@@ -204,7 +204,7 @@ overrides:
 
 patchedDependencies:
   '@tarojs/helper@4.4.0': fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01
-  '@tarojs/plugin-framework-react@4.4.0': 146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a
+  '@tarojs/plugin-framework-react@4.4.0': 5d64742b758ec29e5ce46f962be42eb84acfc05ea396af2b67d744beb6cbe3f7
   '@tarojs/plugin-html@4.4.0': 1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243
   '@tarojs/react@4.4.0': 8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97
   '@tarojs/runner-utils@4.4.0': b6074bee9560f27da35d239e41c2249defc1e28e730c53baa8d6880a23b1bc33
@@ -565,7 +565,7 @@ importers:
         version: 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
       '@tarojs/plugin-framework-react':
         specifier: 4.4.0
-        version: 4.4.0(patch_hash=146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
+        version: 4.4.0(patch_hash=5d64742b758ec29e5ce46f962be42eb84acfc05ea396af2b67d744beb6cbe3f7)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       '@tarojs/plugin-html':
         specifier: 4.4.0
         version: 4.4.0(patch_hash=1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)
@@ -6614,7 +6614,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tarojs/plugin-framework-react@4.4.0(patch_hash=146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
+  '@tarojs/plugin-framework-react@4.4.0(patch_hash=5d64742b758ec29e5ce46f962be42eb84acfc05ea396af2b67d744beb6cbe3f7)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
     dependencies:
       '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
       '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)

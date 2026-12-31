@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'rolldown'
@@ -15,10 +15,23 @@ import { packageRequire, resolveTaroRuntime, resolveVptRuntime } from '../../nod
 const require = createRequire(import.meta.url)
 const refreshPath = path.join(path.dirname(packageRequire.resolve('@vitejs/plugin-react')), 'refresh-runtime.js')
 const rendererPath = resolveTaroRuntime('react')
-const entry = fileURLToPath(new URL('../../../tmp/react-element-attributes-fixture.js', import.meta.url))
+const entry = fileURLToPath(new URL('../../../tmp/react-fast-refresh-fixture.js', import.meta.url))
 
 for (const target of ['wx', 'zfb', 'tt'] as const) {
     test(`${target}: React element attributes stay out of native data across stateful Fast Refresh`, async (t) => {
+        const warnings = await runRefresh(t, attributeFixture)
+        assert.equal(warnings.length, 2, 'warn once on mount and once on a scalar-to-element transition')
+        for (const warning of warnings) {
+            assert.equal(warning.length, 1)
+            assert.match(String(warning[0]), /React element ignored for host attribute "value"/)
+        }
+    })
+
+    test(`${target}: Fast Refresh preserves each Page's route while dynamic routers follow the active Page`, async (t) => {
+        assert.deepEqual(await runRefresh(t, routerFixture), [])
+    })
+
+    async function runRefresh(t: TestContext, fixture: string) {
         const config = await resolveConfig(
             {
                 configFile: false,
@@ -31,7 +44,7 @@ for (const target of ['wx', 'zfb', 'tt'] as const) {
             input: entry,
             plugins: [
                 {
-                    name: 'test:react-element-attributes',
+                    name: 'test:react-fast-refresh',
                     resolveId(id) {
                         if (id === entry) {
                             return id
@@ -88,7 +101,7 @@ for (const target of ['wx', 'zfb', 'tt'] as const) {
                 clearTimeout(timer)
             }
         })
-        // Diagnostics must identify only the attribute, never retain or print the cyclic element graph.
+        // Collect warnings separately for each isolated renderer.
         const warnings: unknown[][] = []
         // Native global binding and bare DevTools-hook lookups share the same realm.
         runInNewContext(`globalThis.global = globalThis;\n${chunk.code}`, {
@@ -109,15 +122,49 @@ for (const target of ['wx', 'zfb', 'tt'] as const) {
                 clearTimeout(timer)
             }
         })
-        assert.equal(warnings.length, 2, 'warn once on mount and once on a scalar-to-element transition')
-        for (const warning of warnings) {
-            assert.equal(warning.length, 1)
-            assert.match(String(warning[0]), /React element ignored for host attribute "value"/)
-        }
-    })
+        return warnings
+    }
 }
 
-const fixture = `
+const routerFixture = `
+import assert from 'node:assert/strict'
+import * as Refresh from 'test:refresh'
+import React from 'react'
+import ReactDOM from 'vite-plugin-taro-runtime/react'
+import { Current, document } from '@tarojs/runtime'
+import { createReactApp, useRouter } from 'vite-plugin-taro-runtime/plugin-framework-react/runtime'
+
+// Both instances share a Refresh family and route, but their mount queries are independent.
+function pageVersion(version) {
+    return function Page() {
+        const initial = useRouter()
+        const active = useRouter(true)
+        return React.createElement('view', null, [version, initial.params.id, active.params.id].join(':'))
+    }
+}
+
+const Page = pageVersion('before')
+Refresh.register(Page, 'Page')
+ReactDOM.flushSync(() => createReactApp(({ children }) => children, React, ReactDOM, {}))
+function mount(id) {
+    Current.router = { path: '/pages/home', params: { id } }
+    ReactDOM.flushSync(() => Current.app.mount(Page, id, () => {}))
+    return document.getElementById(id)
+}
+
+const first = mount('first')
+const second = mount('second')
+assert.equal(first.textContent, 'before:first:first')
+assert.equal(second.textContent, 'before:second:second')
+Refresh.register(pageVersion('after'), 'Page')
+ReactDOM.flushSync(() => Refresh.performReactRefresh())
+assert.equal(first.textContent, 'after:first:second')
+assert.equal(second.textContent, 'after:second:second')
+ReactDOM.flushSync(() => Current.app.unmount('second', () => {}))
+ReactDOM.flushSync(() => Current.app.unmount('first', () => {}))
+`
+
+const attributeFixture = `
 import 'vite-plugin-taro-runtime/plugin-html/runtime'
 import assert from 'node:assert/strict'
 import * as Refresh from 'test:refresh'

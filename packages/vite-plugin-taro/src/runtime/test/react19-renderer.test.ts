@@ -35,10 +35,7 @@ test('published renderer and declarations expose only the supported React 19 ren
         renderer,
         /LegacyRoot|isReact19Signature|prepareUpdate\(|getCurrentEventPriority\(|container\.onCommit/
     )
-    assert.doesNotMatch(
-        framework,
-        /react\.Activity|container\.onCommit|page\.mode|RouterContext|preparationRouter|hasPage\(/
-    )
+    assert.doesNotMatch(framework, /react\.Activity|container\.onCommit|page\.mode|preparationRouter|hasPage\(/)
     assert.doesNotMatch(renderer, /TaroReconciler\.(?:flushSync\s*=|runWithPriority)|findDOMNode/)
     assert.match(renderer, /TaroReconciler\.flushSyncWork\(\)/)
     assert.match(renderer, /const flushSync = TaroReconciler\.flushSyncFromReconciler/)
@@ -1845,14 +1842,16 @@ async function checkFrameworkNativeMounts() {
     ]
     try {
         for (const [config, mount, unmount, nativeEntry] of configurations) {
-            // Native delivery and lifecycle order belong to this receiver's mount.
+            // Observe both native batches and the load order for this receiver.
             const delivered = Promise.withResolvers()
+            const batches = []
             const events = []
             const root = document.createElement('root')
             const native = {
                 route: 'native-page',
                 setData(data, complete) {
                     events.push('data')
+                    batches.push(data)
                     complete()
                     delivered.resolve(data)
                 }
@@ -1883,6 +1882,13 @@ async function checkFrameworkNativeMounts() {
                 assert.ok(JSON.stringify(data).includes('native content'))
                 assert.strictEqual(root.ctx, native)
                 assert.equal(root.pendingUpdate, false)
+
+                const updated = Promise.withResolvers()
+                root.enqueueUpdateCallback(updated.resolve)
+                root.firstChild.textContent = 'updated content'
+                await updated.promise
+                assert.equal(batches.length, 2)
+                assert.deepEqual(Object.values(batches.at(-1)), ['updated content'])
                 config[unmount].call(native)
                 assert.equal(root.ctx, null)
             } finally {
