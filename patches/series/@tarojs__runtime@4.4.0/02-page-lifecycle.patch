@@ -1,17 +1,25 @@
 diff --git a/dist/dsl/common.d.ts b/dist/dsl/common.d.ts
-index 6d4fe8cd6474c57f5e5be14962ebcd9513e35dcf..e9652dff89780d17f3f89e410a687382a990dbdc 100644
+index 0184763b7617aa97543c6ff1e483c1533dd0ab12..20057602ec0d95e716e5c5a1624613853a3c7c88 100644
 --- a/dist/dsl/common.d.ts
 +++ b/dist/dsl/common.d.ts
-@@ -10,6 +10,7 @@ declare function getPath(id: string, options?: Record<string, unknown>): string;
+@@ -1,4 +1,4 @@
+-import { PageContext, PageInstance, Instance, PageProps } from './instance.js';
++import { PageInstance, Instance, PageProps } from './instance.js';
+ import { PageConfig } from '../interface/utils.js';
+ 
+ declare function injectPageInstance(inst: Instance<PageProps>, id: string): void;
+@@ -10,7 +10,8 @@ declare function getPath(id: string, options?: Record<string, unknown>): string;
  declare function getOnReadyEventKey(path: string): string;
  declare function getOnShowEventKey(path: string): string;
  declare function getOnHideEventKey(path: string): string;
+-declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig | (() => PageConfig), pageContexts?: Map<string, PageContext>): PageInstance;
 +/** Creates native lifecycles; onLoad reads the receiver's parameters and can delegate mounting with its load callback. */
- declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig): PageInstance;
++declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig): PageInstance;
  declare function createComponentConfig(component: React.ComponentClass, componentName?: string, data?: Record<string, unknown>): any;
  declare function createRecursiveComponentConfig(componentName?: string, forceCustomWrapper?: boolean): any;
+ 
 diff --git a/dist/dsl/common.js b/dist/dsl/common.js
-index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac68656375 100644
+index 72b0a91943359de0ee90155dfe54cf190061c614..3ac50b9f46835d487dd5e9add8646f008c372cc5 100644
 --- a/dist/dsl/common.js
 +++ b/dist/dsl/common.js
 @@ -2,7 +2,7 @@ import { hooks, ensure, isEnableTTDom, isUndefined, EMPTY_OBJ, EventChannel, get
@@ -23,7 +31,14 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
  import { eventHandler } from '../dom/event.js';
  import { bumpNearestCtxEpochForRoot } from '../dom/nearest-ctx.js';
  import { eventCenter } from '../emitter/emitter.js';
-@@ -70,9 +70,8 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -66,15 +66,12 @@ function getOnShowEventKey(path) {
+ function getOnHideEventKey(path) {
+     return path + '.' + ON_HIDE;
+ }
+-function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+-    // 热更新可保留原生回调，在新页面加载时再读取当前配置。
+-    const getPageConfig = () => isFunction(pageConfig) ? pageConfig() : pageConfig;
++function createPageConfig(component, pageName, data, pageConfig) {
      // 小程序 Page 构造器是一个傲娇小公主，不能把复杂的对象挂载到参数上
      const id = pageName !== null && pageName !== void 0 ? pageName : `taro_page_${pageId()}`;
      const [ONLOAD, ONUNLOAD, ONREADY, ONSHOW, ONHIDE, LIFECYCLES, SIDE_EFFECT_LIFECYCLES,] = hooks.call('getMiniLifecycleImpl').page;
@@ -35,9 +50,11 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
      function setCurrentRouter(page) {
          const router = process.env.TARO_PLATFORM === 'web' ? page.$taroPath : page.route || page.__route__ || page.$taroPath;
          Current.router = {
-@@ -87,89 +86,40 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -88,94 +85,41 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+         if (!isUndefined(page.exitState)) {
              Current.router.exitState = page.exitState;
          }
+-        return Current.router;
      }
 -    let loadResolver;
 -    let hasLoaded;
@@ -46,7 +63,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
 -            hasLoaded = new Promise(resolve => { loadResolver = resolve; });
 -            perf.start(PAGE_INIT);
 -            Current.page = this;
--            this.config = pageConfig || {};
+-            this.config = getPageConfig() || {};
 -            // this.$taroPath 是页面唯一标识
 -            const uniqueOptions = Object.assign({}, options, { $taroTimestamp: Date.now() });
 -            const $taroPath = this.$taroPath = getPath(id, uniqueOptions);
@@ -57,7 +74,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
 -            if (this.$taroParams == null) {
 -                this.$taroParams = uniqueOptions;
 -            }
--            setCurrentRouter(this);
+-            const router = setCurrentRouter(this);
 -            // 鸿蒙ASCF小程序特殊处理，完成 _taroInstance 初始化绑定
 -            getCurrentInstance();
 -            // 初始化当前页面的上下文信息
@@ -73,6 +90,8 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
 -                        pageElement = env.document.getElementById($taroPath);
 -                    }
 -                    ensure(pageElement !== null, '没有找到页面实例。');
+-                    // 首次挂载完成后才允许热替换重放生命周期。同一路由的不同实例各自保存上下文。
+-                    pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.set($taroPath, { page: this, router });
 -                    safeExecute($taroPath, ON_LOAD, this.$taroParams);
 -                    loadResolver();
 -                    if (process.env.TARO_PLATFORM !== 'web') {
@@ -115,6 +134,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
              if (process.env.TARO_PLATFORM !== 'web') {
                  taroWindowProvider.trigger(CONTEXT_ACTIONS.DESTROY, $taroPath);
              }
+-            pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.delete($taroPath);
              // 触发onUnload生命周期
              safeExecute($taroPath, ONUNLOAD);
 -            unmounting = true;
@@ -139,7 +159,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
                  // 触发生命周期
                  safeExecute(this.$taroPath, ON_READY);
                  // 通过事件触发子组件的生命周期
-@@ -178,7 +128,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -184,20 +128,15 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
              });
          },
          [ONSHOW](options = {}) {
@@ -147,8 +167,33 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
 +            hasLoaded.get(this).then(() => {
                  // 设置 Current 的 page 和 router
                  Current.page = this;
-                 setCurrentRouter(this);
-@@ -240,7 +190,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
+-                const router = setCurrentRouter(this);
++                setCurrentRouter(this);
+                 // 恢复上下文信息
+                 if (process.env.TARO_PLATFORM !== 'web') {
+                     taroWindowProvider.trigger(CONTEXT_ACTIONS.RECOVER, this.$taroPath);
+                 }
+                 // 触发生命周期
+-                const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+-                if (context) {
+-                    context.router = router;
+-                    context.showOptions = options;
+-                }
+                 safeExecute(this.$taroPath, ON_SHOW, options);
+                 // 通过事件触发子组件的生命周期
+                 _raf(() => eventCenter.trigger(getOnShowEventKey(id)));
+@@ -214,10 +153,6 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+                 Current.router = null;
+             }
+             // 触发生命周期
+-            const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+-            if (context) {
+-                context.showOptions = undefined;
+-            }
+             safeExecute(this.$taroPath, ON_HIDE);
+             // 通过事件触发子组件的生命周期
+             eventCenter.trigger(getOnHideEventKey(id));
+@@ -255,7 +190,7 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
                      return exec();
                  }
                  if (isDefer) {
@@ -157,11 +202,25 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..2d981033285f2c4266a3f4c12a774cac
                  }
                  else {
                      return exec();
+@@ -265,11 +200,11 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+     });
+     // onShareAppMessage 和 onShareTimeline 一样，会影响小程序右上方按钮的选项，因此不能默认注册。
+     SIDE_EFFECT_LIFECYCLES.forEach(lifecycle => {
+-        var _a, _b;
++        var _a;
+         if (component[lifecycle] ||
+             ((_a = component.prototype) === null || _a === void 0 ? void 0 : _a[lifecycle]) ||
+             component[lifecycle.replace(/^on/, 'enable')] ||
+-            ((_b = getPageConfig()) === null || _b === void 0 ? void 0 : _b[lifecycle.replace(/^on/, 'enable')])) {
++            (pageConfig === null || pageConfig === void 0 ? void 0 : pageConfig[lifecycle.replace(/^on/, 'enable')])) {
+             config[lifecycle] = function (...args) {
+                 var _a;
+                 const target = (_a = args[0]) === null || _a === void 0 ? void 0 : _a.target;
 diff --git a/dist/dsl/instance.d.ts b/dist/dsl/instance.d.ts
-index ad2d594ce3cdbe1324d74bd3a0e82c050a174c40..b1acbc9d64b9f0c5d38348a25841927fb174a67f 100644
+index 8465d0d6c43a63246605cd4908c8230fc8cad9c6..dfe30d70f8de0d80d1eee77bbe7619d17cf5c12b 100644
 --- a/dist/dsl/instance.d.ts
 +++ b/dist/dsl/instance.d.ts
-@@ -26,7 +26,8 @@ interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance
+@@ -33,7 +33,8 @@ interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance
  interface PageLifeCycle extends Show {
      eh?(event: MpEvent): void;
      onAddToFavorites?(): void;
@@ -171,7 +230,7 @@ index ad2d594ce3cdbe1324d74bd3a0e82c050a174c40..b1acbc9d64b9f0c5d38348a25841927f
      onOptionMenuClick?(): void;
      onKeyboardHeight?(obj: {
          height: number;
-@@ -57,7 +58,7 @@ interface PageLifeCycle extends Show {
+@@ -64,7 +65,7 @@ interface PageLifeCycle extends Show {
  }
  interface PageInstance extends PageLifeCycle {
      /** 页面的初始数据 */

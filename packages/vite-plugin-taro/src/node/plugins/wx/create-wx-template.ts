@@ -10,6 +10,15 @@ type TemplatePage = Readonly<{
     path: string
 }>
 
+/** Reuse the component's attribute table unless it conflicts with Taro's generated IDs. */
+function withoutNodeIds(attributes: ComponentAttributes): ComponentAttributes {
+    if ('id' in attributes || 'data-sid' in attributes) {
+        const { id: _id, 'data-sid': _sid, ...props } = attributes
+        return props
+    }
+    return attributes
+}
+
 class WxTemplate extends UnRecursiveTemplate {
     supportXS = true
     Adapter = {
@@ -34,6 +43,17 @@ class WxTemplate extends UnRecursiveTemplate {
 
     buildXsTemplate(filePath: string | undefined): string {
         return `<wxs module="xs" src="${filePath ?? './utils'}.wxs" />`
+    }
+
+    /** Glass-easel takes the first binding. Keep Taro's generated IDs on physical elements only. */
+    protected buildComponentAttrs(attributes: ComponentAttributes, name: string): string {
+        return super.buildComponentAttrs(withoutNodeIds(attributes), name, name !== 'block')
+    }
+
+    /** Event aliases can produce the same WXML name; Taro supplies the native node IDs separately. */
+    protected getThirdPartyAttrNames(attributes: Set<string>): string[] {
+        const names = new Set(super.getThirdPartyAttrNames(attributes))
+        return [...names].filter((name) => name !== 'id' && name !== 'data-sid')
     }
 
     /** Skyline supplies its native padding default; the shared template forwards explicit values. */

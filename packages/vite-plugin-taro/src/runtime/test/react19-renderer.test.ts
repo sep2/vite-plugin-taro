@@ -1944,8 +1944,11 @@ function checkFrameworkRootEntryPoints() {
     assert.equal(Current.app.mount.length, 4, 'native Entry accepts its context getter before the commit callback')
     const entry = Current.app
     const native = { data: { props: { value: 'native props' } } }
-    // The renderer double stores Entry updates; wrapper construction remains Taro's own implementation.
-    entry.setState = (state, complete) => { entry.state = state; complete() }
+    // Apply Taro's functional Entry updates synchronously in the renderer double.
+    entry.setState = (update, complete) => {
+        entry.state = update(entry.state)
+        complete()
+    }
     const reads = []
     const Component = () => null
     entry.mount(Component, 'native-context', () => { reads.push(native); return native }, () => calls.push('mount'))
@@ -1972,6 +1975,9 @@ function checkFrameworkRootEntryPoints() {
     assert.strictEqual(native.component, wrapper)
     assert.strictEqual(root.ctx, native)
     assert.deepEqual(calls.slice(-2), ['mount', 'native-update'])
+    wrapper.componentWillUnmount()
+    assert.equal(root.ctx, null)
+    assert.equal(native.component, null)
     entry.unmount('native-context', () => calls.push('unmount'))
     assert.deepEqual(entry.render(), [])
 }

@@ -189,26 +189,26 @@ overrides:
   lodash-es: 4.18.1
   swiper: 12.2.0
   sass>@parcel/watcher: '-'
-  '@tarojs/helper@4.3.3>esbuild': '-'
-  '@tarojs/helper@4.3.3>@swc/core': '-'
-  '@tarojs/helper@4.3.3>@swc/register': '-'
+  '@tarojs/helper@4.4.0>esbuild': '-'
+  '@tarojs/helper@4.4.0>@swc/core': '-'
+  '@tarojs/helper@4.4.0>@swc/register': '-'
   test-exclude@8.0.0>glob: 15.0.20
   test-exclude@8.0.0>minimatch: 11.0.31
   '@astrojs/starlight@0.43.4>@astrojs/markdown-satteri': ^0.5.1
   svgo@4.1.0>css-what: 8.1.0
   svgo@4.1.0>css-select: 7.0.0
-  '@tarojs/runner-utils@4.3.3>rollup': '-'
-  '@tarojs/runner-utils@4.3.3>scss-bundle': '-'
-  '@tarojs/plugin-platform-h5@4.3.3>babel-plugin-transform-taroapi': '-'
-  '@tarojs/taro@4.3.3>@types/react:peer': ^18 || ^19
+  '@tarojs/runner-utils@4.4.0>rollup': '-'
+  '@tarojs/runner-utils@4.4.0>scss-bundle': '-'
+  '@tarojs/plugin-platform-h5@4.4.0>babel-plugin-transform-taroapi': '-'
+  '@tarojs/taro@4.4.0>@types/react:peer': ^18 || ^19
 
 patchedDependencies:
-  '@tarojs/helper@4.3.3': fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01
-  '@tarojs/plugin-framework-react@4.3.3': 2a0b621c77a53b0700c37f51e7ee0ce52ab7f89afd4308230fb87470e81d3390
-  '@tarojs/plugin-html@4.3.3': 1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243
-  '@tarojs/react@4.3.3': 8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97
-  '@tarojs/runner-utils@4.3.3': 550d50a0ec37c94c1dd92a2e0843018400382694420876e55b25490e6f8c189b
-  '@tarojs/runtime@4.3.3': 67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5
+  '@tarojs/helper@4.4.0': fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01
+  '@tarojs/plugin-framework-react@4.4.0': 146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a
+  '@tarojs/plugin-html@4.4.0': 1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243
+  '@tarojs/react@4.4.0': 8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97
+  '@tarojs/runner-utils@4.4.0': b6074bee9560f27da35d239e41c2249defc1e28e730c53baa8d6880a23b1bc33
+  '@tarojs/runtime@4.4.0': b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56
   canvas-confetti@1.9.4: 3f4a594e24a7e49abb6d1e667918977b4679fe1b93dc4e9efe04f87e9539ea36
 
 importers:
@@ -354,7 +354,7 @@ importers:
     devDependencies:
       '@taroify/core':
         specifier: 1.1.0
-        version: 1.1.0(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.1.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -497,8 +497,8 @@ importers:
         specifier: 2.22.3
         version: 2.22.3
       '@tarojs/shared':
-        specifier: 4.3.3
-        version: 4.3.3
+        specifier: 4.4.0
+        version: 4.4.0
       abortcontroller-polyfill:
         specifier: ^1.7.8
         version: 1.7.8
@@ -558,47 +558,47 @@ importers:
         version: 3.6.20
     devDependencies:
       '@tarojs/api':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)
       '@tarojs/components':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
       '@tarojs/plugin-framework-react':
-        specifier: 4.3.3
-        version: 4.3.3(patch_hash=2a0b621c77a53b0700c37f51e7ee0ce52ab7f89afd4308230fb87470e81d3390)(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
+        specifier: 4.4.0
+        version: 4.4.0(patch_hash=146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       '@tarojs/plugin-html':
-        specifier: 4.3.3
-        version: 4.3.3(patch_hash=1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243)(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)
+        specifier: 4.4.0
+        version: 4.4.0(patch_hash=1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)
       '@tarojs/plugin-platform-alipay':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)
       '@tarojs/plugin-platform-h5':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.6)(supports-color@7.2.0)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(@types/react@19.3.4)(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       '@tarojs/plugin-platform-tt':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)
       '@tarojs/plugin-platform-weapp':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)
       '@tarojs/plugin-platform-xhs':
         specifier: 1.2.2
-        version: 1.2.2(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)
+        version: 1.2.2(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)
       '@tarojs/react':
-        specifier: 4.3.3
-        version: 4.3.3(patch_hash=8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97)(react@19.3.1)
+        specifier: 4.4.0
+        version: 4.4.0(patch_hash=8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97)(react@19.3.1)
       '@tarojs/router':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))
       '@tarojs/runtime':
-        specifier: 4.3.3
-        version: 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
+        specifier: 4.4.0
+        version: 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
       '@tarojs/taro':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       '@tarojs/taro-h5':
-        specifier: 4.3.3
-        version: 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))
+        specifier: 4.4.0
+        version: 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -621,8 +621,8 @@ importers:
         specifier: 4.3.5
         version: 4.3.5(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
       '@tarojs/shared':
-        specifier: 4.3.3
-        version: 4.3.3
+        specifier: 4.4.0
+        version: 4.4.0
       '@vitejs/plugin-react':
         specifier: ^6.4.0
         version: 6.4.0(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))
@@ -2080,10 +2080,6 @@ packages:
   '@sideway/pinpoint@2.0.0':
     resolution: {integrity: sha512-RNiOoTPkptFtSVzQevY/yWtZwf/RxyVnPy/OcA9HBM3MlGDnBEYL5B41H0MTn0Uec8Hi+2qUtTfG2WWZBmMejQ==}
 
-  '@solidjs/signals@2.0.6':
-    resolution: {integrity: sha512-AY8ZIcCPLAuS0MBX0QhDUtZmrah6rvfqIoUYoepDhugQG2IcCJ/qLpmwl+6uilF9K6Rn4ZT1OMqtq1ucgqJ2Dg==}
-    engines: {node: '>=22.12.0'}
-
   '@stencil/core@2.22.3':
     resolution: {integrity: sha512-kmVA0M/HojwsfkeHsifvHVIYe4l5tin7J5+DLgtl8h6WWfiMClND5K3ifCXXI2ETDNKiEk21p6jql3Fx9o2rng==}
     engines: {node: '>=12.10.0', npm: '>=6.0.0'}
@@ -2210,22 +2206,26 @@ packages:
     peerDependencies:
       '@tarojs/components': '>=3'
 
-  '@tarojs/api@4.3.3':
-    resolution: {integrity: sha512-JW/3dZYEutz5nbUTxJWTVE/vLTdqM1w7l2RmV4S0jxz9yxAQbzl3glSIG78ps2Lk/f/+kX6ZPIKPLe7GDF+99g==}
-    engines: {node: '>= 18'}
+  '@tarojs/api@4.4.0':
+    resolution: {integrity: sha512-hI046UAjJe1pcHqPk+Ow3L/SQ/3TrUHHlBfBE/BrG8dmtf/Ce6OrV3dIjy1n3FzPHmiUyBZSmMJ5CPSRNmKwVg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/runtime': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/runtime': 4.4.0
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/components-react@4.3.3':
-    resolution: {integrity: sha512-95asb1l+YIEvv9l/lf+lHIu4S9+XJMl41O5altXnDfVav44lGPP90KLaXpyFARrfKZNHMxw/ATxmqYEhqL5xVw==}
+  '@tarojs/components-react@4.4.0':
+    resolution: {integrity: sha512-xsiDnSFTvn9fViMGI59elA7zQE1b+EdVbKXbhNmWJeGRfjRxu9jPW0HDMl3ZrpqYrkWVzpQSckVmQewQjl31Xg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
       react: ^19.3.1
       solid-js: '*'
+    peerDependenciesMeta:
+      solid-js:
+        optional: true
 
-  '@tarojs/components@4.3.3':
-    resolution: {integrity: sha512-ONPDBJMg20fFNfVtxFDb/9Z6Ub763vhvJoopNL0UTcQg1D/YYA26ZjS1q3W7Q7R5+L9seGHHwcjIq1c8tCi6Rg==}
-    engines: {node: '>= 18'}
+  '@tarojs/components@4.4.0':
+    resolution: {integrity: sha512-XYyB8yAyjUWG19Pdch0rs8QK0JnrDP9dagdGPe5VsAAdY33iTO9sYORz4nI2oPgc8vBZqF3aovvppDXHasGzJw==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
       '@types/react': '*'
       vue: '*'
@@ -2235,20 +2235,20 @@ packages:
       vue:
         optional: true
 
-  '@tarojs/helper@4.3.3':
-    resolution: {integrity: sha512-R3L/9BLS05soQKv2IJUGbrbjRzj8UP9M7i+QsXJntZjJolFy6ZGyzRbKLO3om1d8eFHKzldrodB41lv4lGHOFg==}
-    engines: {node: '>= 18'}
+  '@tarojs/helper@4.4.0':
+    resolution: {integrity: sha512-9YxQwnkrN6wsQUMHHelQ+SQ1aUXe3g+1lnBg0hRDy8JQe6+pFfklB53dd8Rr2ePFD6LfvsLQ0M2eI7e5gC1paQ==}
+    engines: {node: ^20.19.0 || >=22.13.0}
 
-  '@tarojs/plugin-framework-react@4.3.3':
-    resolution: {integrity: sha512-uqQoC+38e/GEdOTEiJSPJMw2vS/DaCQPZbuYhWEHWvzu4lwSVPD1Pj5761iVKhM/B5qprXZGnA+UiduWr9071A==}
-    engines: {node: '>= 18'}
+  '@tarojs/plugin-framework-react@4.4.0':
+    resolution: {integrity: sha512-HOthxhPCOUmtgoahkctWvqYFFK9bmJ2VMbWdZloMSBQ70q/4HhtTRRXV/O/Bz7Iyc1Z90Nr2krPSjppp06ewFg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
       '@pmmmwh/react-refresh-webpack-plugin': '*'
       '@preact/preset-vite': ^2
       '@prefresh/webpack': ^4
-      '@tarojs/helper': 4.3.3
-      '@tarojs/runtime': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/helper': 4.4.0
+      '@tarojs/runtime': 4.4.0
+      '@tarojs/shared': 4.4.0
       '@vitejs/plugin-react': ^4
       preact: ^10
       react: ^19.3.1
@@ -2272,37 +2272,38 @@ packages:
       webpack:
         optional: true
 
-  '@tarojs/plugin-html@4.3.3':
-    resolution: {integrity: sha512-oQ/0N1A6Vu5hgEJx4tD8tXiwQ9o8L5tK0Oe991iIYNgU3bf7P5kN1Pr0tUO1PxOz3vuS5VDOQL2TnApN4BzhxQ==}
-    engines: {node: '>= 18'}
+  '@tarojs/plugin-html@4.4.0':
+    resolution: {integrity: sha512-/aAniao2aqkqHoGys+ryI+RTSslNehOC2Qam8j+qO4GNrD+AP6ragiU5DWZrYeGC+/2oiDSxUJFhF0fnHl5ZtA==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/helper': 4.3.3
-      '@tarojs/runtime': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/helper': 4.4.0
+      '@tarojs/runtime': 4.4.0
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-alipay@4.3.3':
-    resolution: {integrity: sha512-/7s1bsdYMbbxzN2eivWtbCQqDUTYsnrykuARCJNnoMrAKEyHvCaJSuDlbB82wx8ma5KbLbkXscASBCwors/ttg==}
-    engines: {node: '>= 18'}
+  '@tarojs/plugin-platform-alipay@4.4.0':
+    resolution: {integrity: sha512-EdMbeEMOA9As3jZlm6EYlG/Q+A8Z11FYArKJfwtI5Vk8UBrZ0m7tzdnIn80lzZzr/xanEVLfPweMRKHe0x/37w==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/service': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-h5@4.3.3':
-    resolution: {integrity: sha512-4prAF3UbYeo4vmBwisCRuXA0kjkyXRD8CqcT9L+z/nas8i8WnewKBl5TJZQr+WE4aiaBU57DHtRCt33nhWTHxA==}
+  '@tarojs/plugin-platform-h5@4.4.0':
+    resolution: {integrity: sha512-yaI03HYClqnW0rwEfd/FH/vxDAOYyM8o8Ppby9rP6vNWA8dcO7ryS3zjMKH54mlMatY5De1tKYxrKxLmUPk2fA==}
+    engines: {node: ^20.19.0 || >=22.13.0}
 
-  '@tarojs/plugin-platform-tt@4.3.3':
-    resolution: {integrity: sha512-ihrV/E6uaRiP6zIV2SAQNKshE0cpgPf8M1vmh+PIXk8kF9o56UgS7aBUQ2I6qr9f1+Knex9Dd3gx2A3wyasSPg==}
-    engines: {node: '>= 18'}
+  '@tarojs/plugin-platform-tt@4.4.0':
+    resolution: {integrity: sha512-oHnR2whqNzq9YqFLcGw7OMEWqqss5BDE2w9uGEp2SkgHfXIwW7G3FfzTkVNeqFZfPJe97q7ATUYuRmTsulVv1A==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/service': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-weapp@4.3.3':
-    resolution: {integrity: sha512-DqMCHEKTtcWrwmD+rvJcGaWdLx0fpKD5b65llULbslcN2j7m53Hs4IZ3snNrgH+APDCDROfIR7DXfEuABHMpvQ==}
-    engines: {node: '>= 18'}
+  '@tarojs/plugin-platform-weapp@4.4.0':
+    resolution: {integrity: sha512-/JLikK7F5T4h2VqcogFlwVyXfsnd8sH/9haKHPxQcmJmtbvBdW81WJ4on85NR4jVpMC9nPbgcjrFzk9eR7V8lw==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/service': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0
+      '@tarojs/shared': 4.4.0
 
   '@tarojs/plugin-platform-xhs@1.2.2':
     resolution: {integrity: sha512-sr0/8naXbjrGm1g8AjKnyBhS+DW3NK6dR7xkosAOJJp19t8yTZEJW0mTuEuerSCJKvwR3cqsAFiSlVwTc2lGwQ==}
@@ -2311,48 +2312,105 @@ packages:
       '@tarojs/service': '>=3'
       '@tarojs/shared': '>=3'
 
-  '@tarojs/react@4.3.3':
-    resolution: {integrity: sha512-xOUiCXWvh57j/YB1wyp8OzETZhyJk2EKd6aiMoYPtqd8rO91KlOoPeSmg19BsdSzMlL7f29Eo7wSVkhPuY0uhQ==}
-    engines: {node: '>= 18'}
+  '@tarojs/react@4.4.0':
+    resolution: {integrity: sha512-0qD2asjfeFDDaK6hHJEWsfSeUe4osbnn6EySraemQRmQtLUa42RBJgnWeVjNE/eGW7dYIEAKCnlvq3ChWEzItQ==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
       react: ^19.3.1
 
-  '@tarojs/router@4.3.3':
-    resolution: {integrity: sha512-PKcz7/m+Nm37ZnLxHPNg7HwoBYzDIIwfARRuElMtW8+gX0BlxnXdJwnvaUGMO3XEDsHYYqFI78syplI1J373PA==}
-    engines: {node: '>= 18'}
+  '@tarojs/router@4.4.0':
+    resolution: {integrity: sha512-sbtz7NqKyFEO2Int1F4kajWY5Y/wtYQTVenF2CNbyDrzwmlS4vWouG7hXuHA6qTmR5D2UL/vJITbI/NNcUEISg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/runtime': 4.3.3
-      '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3
+      '@tarojs/runtime': 4.4.0
+      '@tarojs/shared': 4.4.0
+      '@tarojs/taro': 4.4.0
 
-  '@tarojs/runner-utils@4.3.3':
-    resolution: {integrity: sha512-rYvdjO9tcqDaX4+qWVBHllYYN7VxjbZ28hnpzfrVAuSOiQj1pITUMyzDtD9gVbeBpfjks4Y5P4u5oYf/Q0UVfQ==}
-    engines: {node: '>= 18'}
-
-  '@tarojs/runtime@4.3.3':
-    resolution: {integrity: sha512-uMANH0YKakU3uy3bVYiSrauZyA6AV7mADyvoJKiJQ3JWjYggNzecHgn8VRs+Py/7hPpORA92JaqOv84yo8DcBg==}
-    engines: {node: '>= 18'}
-
-  '@tarojs/service@4.3.3':
-    resolution: {integrity: sha512-/NVINx+A6gHSWLsQzpnlGa63oe1EAlJqxSBL40xxs5GipnaBwTqrWZ2lNnP8xSz4YLvb5WjLnLG+J8kNZyeA9g==}
-    engines: {node: '>= 18'}
-
-  '@tarojs/shared@4.3.3':
-    resolution: {integrity: sha512-Xq6p1G/mluTuT4S7DYFRnjAKodu5nMGbHrL8arTeedhOkuS6xzGlAqO3VwD+k/Tux/ObCJN9fkPoFI/H0rv5NA==}
-    engines: {node: '>= 18'}
-
-  '@tarojs/taro-h5@4.3.3':
-    resolution: {integrity: sha512-yXg8f6nzQaOzuIU7s+C0T806NWdASrV4qfAkK4Dh10LtjuxyGvLgnvhYxpZ0c78zBf+Ru8kYHm5ughe/6op8eA==}
+  '@tarojs/runner-utils@4.4.0':
+    resolution: {integrity: sha512-NZUnBG/BWnc3xGZM6ajjRL2fgXDOF8dKu3i3RkFnsl6hY3bm2Da+5MPgCYN6LYTbnlRcXfJgUPifn5xXZIZCcg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/components': ~4.3.3
+      autoprefixer: ^10.4.19
+      detect-port: ^1.5.1
+      html-minifier: ^4.0.0
+      jsdom: ^24.0.0
+      loader-utils: ^3.2.1
+      miniprogram-simulate: ^1.6.1
+      ora: ^5.4.1
+      picomatch: ^4.0.4
+      postcss: ^8
+      postcss-html-transform: 4.4.0
+      postcss-import: ^16.1.0
+      postcss-plugin-constparse: 4.4.0
+      postcss-pxtransform: 4.4.0
+      postcss-url: ^10.1.3
+      sax: 1.2.4
+      tapable: ^2.2.1
+      vm2: ^3.9.19
+      webpack-format-messages: ^3.0.1
+    peerDependenciesMeta:
+      autoprefixer:
+        optional: true
+      detect-port:
+        optional: true
+      html-minifier:
+        optional: true
+      jsdom:
+        optional: true
+      loader-utils:
+        optional: true
+      miniprogram-simulate:
+        optional: true
+      ora:
+        optional: true
+      picomatch:
+        optional: true
+      postcss:
+        optional: true
+      postcss-html-transform:
+        optional: true
+      postcss-import:
+        optional: true
+      postcss-plugin-constparse:
+        optional: true
+      postcss-pxtransform:
+        optional: true
+      postcss-url:
+        optional: true
+      sax:
+        optional: true
+      tapable:
+        optional: true
+      vm2:
+        optional: true
+      webpack-format-messages:
+        optional: true
 
-  '@tarojs/taro@4.3.3':
-    resolution: {integrity: sha512-cAiEgASO0q9MWpM5RNNCv1SmAWegesI4xTjIO9teHi0D6chrh6ZvAImJVX7fWl4FLPXEPf+Hy+eEwODdpZmv2A==}
-    engines: {node: '>= 18'}
+  '@tarojs/runtime@4.4.0':
+    resolution: {integrity: sha512-H7PTqmplCRlDaIyQaUyFjzmnIpwPyfqGZ4JmM2aQBGDvsynYF6xiXpgaD71eUc+Xwm/ZOBSWfL2v6L8TxBaykA==}
+    engines: {node: ^20.19.0 || >=22.13.0}
+
+  '@tarojs/service@4.4.0':
+    resolution: {integrity: sha512-ygJoMJCabb8LaYUPCoiGfpxy9b6dJ+T1/sffzdrqgpnvNb7cY3sCdQnYleamya1/kuPr7cu5N3C4pgFjq35yYw==}
+    engines: {node: ^20.19.0 || >=22.13.0}
+
+  '@tarojs/shared@4.4.0':
+    resolution: {integrity: sha512-npUQqnXCs0RpcqLhXMbl84Nq5BWAll5ueWOpwrMTJWcRgGNoqzNgZFxkUu4tmoozqoD5Iee0Mej8C4kffMz/lg==}
+    engines: {node: ^20.19.0 || >=22.13.0}
+
+  '@tarojs/taro-h5@4.4.0':
+    resolution: {integrity: sha512-eKfWMBxR0KW81y5g0dMNrbsOKEQzmAyVyyrvxXgapCa0DJrhphX32yAjEte3z46Uuj8/lxpvPlxjrFvcZgqRsQ==}
+    engines: {node: ^20.19.0 || >=22.13.0}
     peerDependencies:
-      '@tarojs/components': 4.3.3
-      '@tarojs/helper': 4.3.3
-      '@tarojs/shared': 4.3.3
+      '@tarojs/components': ~4.4.0
+
+  '@tarojs/taro@4.4.0':
+    resolution: {integrity: sha512-4eTuWtKwGcKMQ14kb6Iwyb6xx1YJDJ4KVM4oidcoa2rRNCpeamcw6L3G+Yj+OXUBxrF3AbfYTWPOaCfy7iWFhw==}
+    engines: {node: ^20.19.0 || >=22.13.0}
+    peerDependencies:
+      '@tarojs/components': 4.4.0
+      '@tarojs/helper': 4.4.0
+      '@tarojs/shared': 4.4.0
       '@types/react': ^18 || ^19
       html-webpack-plugin: ^5
       postcss: ^8
@@ -4477,16 +4535,6 @@ packages:
   sentence-case@3.0.4:
     resolution: {integrity: sha512-8LS0JInaQMCRoQ7YUytAo/xUu5W2XnQxV2HI/6uM6U7CITS1RqPElr30V6uIqyMKM9lJGRVFy5/4CuzcixNYSg==}
 
-  seroval-plugins@1.9.4:
-    resolution: {integrity: sha512-+jArv9SjFOmQ8zs+43Hq4RJy4II6vp3y9/dgLOn6Ko2LxJZE5VBlDCL+CF/uQd+TOkckqLy+eXaIMuVRA6i3eA==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      seroval: ^1.8.0
-
-  seroval@1.9.12:
-    resolution: {integrity: sha512-sJu8ZdqN4hyo0IDIezc+1/Gi570hcNTfg1fD+sLKiAd2pX/Ap4jcYonlY0D0SBtBoS5lioor/cGyHZZXJtM+vA==}
-    engines: {node: '>=20'}
-
   set-value@4.1.0:
     resolution: {integrity: sha512-zTEg4HL0RwVrqcWs3ztF+x1vkxfm0lP+MQQFPiMJTKVceBwEV0A569Ou8l9IYQG8jOZdMVI1hGsc0tmeD2o/Lw==}
     engines: {node: '>=11.0'}
@@ -4542,10 +4590,6 @@ packages:
 
   snake-case@3.0.4:
     resolution: {integrity: sha512-LAOh4z89bGQvl9pFfNF8V146i7o7/CqFPbqzYgP+yYzDIDeS9HaNFtXABamRW+AQzEVODcvE79ljJ+8a9YSdMg==}
-
-  solid-js@2.0.6:
-    resolution: {integrity: sha512-DhF2/EuNONgW5WLzfqnNC6mdCD5ubSjBZjnj1SW5/8U+B+pPRL6jg6pv82uJHRjtyOT05otgF1vzai9SHk6Lxg==}
-    engines: {node: '>=22.12.0'}
 
   source-map-js@1.3.0:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
@@ -6387,8 +6431,6 @@ snapshots:
 
   '@sideway/pinpoint@2.0.0': {}
 
-  '@solidjs/signals@2.0.6': {}
-
   '@stencil/core@2.22.3': {}
 
   '@tailwindcss-mangle/engine@0.2.0(tailwindcss@4.3.5)':
@@ -6469,12 +6511,12 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
 
-  '@taroify/core@1.1.0(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@taroify/core@1.1.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@taroify/hooks': 1.1.0(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(lodash@4.18.1)(react@19.3.1)
-      '@taroify/icons': 1.1.0(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/taro': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+      '@taroify/hooks': 1.1.0(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(lodash@4.18.1)(react@19.3.1)
+      '@taroify/icons': 1.1.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/taro': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       classnames: 2.5.1
       lodash: 4.18.1
       promise: 8.3.0
@@ -6485,33 +6527,32 @@ snapshots:
     transitivePeerDependencies:
       - react-dom
 
-  '@taroify/hooks@1.1.0(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(lodash@4.18.1)(react@19.3.1)':
+  '@taroify/hooks@1.1.0(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(lodash@4.18.1)(react@19.3.1)':
     dependencies:
-      '@tarojs/taro': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/taro': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       '@vant/area-data': 2.2.0
       lodash: 4.18.1
       react: 19.3.1
 
-  '@taroify/icons@1.1.0(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))':
+  '@taroify/icons@1.1.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))':
     dependencies:
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
       classnames: 2.5.1
 
-  '@tarojs/api@4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)':
+  '@tarojs/api@4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/components-react@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.6)':
+  '@tarojs/components-react@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@babel/runtime': 7.29.20
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/shared': 4.4.0
+      '@tarojs/taro': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       classnames: 2.5.1
       identity-obj-proxy: 3.0.0
       react: 19.3.1
-      solid-js: 2.0.6
       swiper: 12.2.0
       tlbs-map-react: 1.1.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tslib: 2.9.1
@@ -6527,12 +6568,12 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)':
+  '@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)':
     dependencies:
       '@stencil/core': 2.22.3
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
+      '@tarojs/taro': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       classnames: 2.5.1
       hammerjs: 2.0.10
       hls.js: 1.7.5
@@ -6550,7 +6591,7 @@ snapshots:
       - webpack-chain
       - webpack-dev-server
 
-  '@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)':
+  '@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)':
     dependencies:
       '@babel/core': 7.29.21(supports-color@7.2.0)
       '@babel/generator': 7.29.21
@@ -6573,11 +6614,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tarojs/plugin-framework-react@4.3.3(patch_hash=2a0b621c77a53b0700c37f51e7ee0ce52ab7f89afd4308230fb87470e81d3390)(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
+  '@tarojs/plugin-framework-react@4.4.0(patch_hash=146782e133698a3f38726602992f2ba7ac014d54b46c963dac41f6e168c1674a)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(react@19.3.1)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1))':
     dependencies:
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
       acorn: 8.19.2
       acorn-walk: 8.3.5
       lodash: 4.18.1
@@ -6586,75 +6627,90 @@ snapshots:
       react: 19.3.1
       vite: 8.4.6(@types/node@26.6.12)(jiti@2.7.0)(sass@1.109.0)(yaml@2.9.1)
 
-  '@tarojs/plugin-html@4.3.3(patch_hash=1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243)(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)':
+  '@tarojs/plugin-html@4.4.0(patch_hash=1b3285e3d049f699034de96140ec01bb4172d33a34cde41f53516e7494e56243)(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-alipay@4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)':
+  '@tarojs/plugin-platform-alipay@4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/service': 4.3.3(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-h5@4.3.3(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.6)(supports-color@7.2.0)':
+  '@tarojs/plugin-platform-h5@4.4.0(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))(@types/react@19.3.4)(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)':
     dependencies:
       '@babel/core': 7.29.21(supports-color@7.2.0)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/components-react': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.6)
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/service': 4.3.3(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
-      '@tarojs/taro-h5': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/components-react': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/service': 4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
+      '@tarojs/taro-h5': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))
       change-case: 4.1.2
       lodash-es: 4.18.1
       tslib: 2.9.1
     transitivePeerDependencies:
       - '@tarojs/taro'
       - '@types/react'
+      - autoprefixer
+      - detect-port
+      - html-minifier
       - html-webpack-plugin
+      - jsdom
+      - loader-utils
+      - miniprogram-simulate
+      - picomatch
       - postcss
+      - postcss-html-transform
+      - postcss-import
+      - postcss-plugin-constparse
+      - postcss-pxtransform
+      - postcss-url
       - react
       - react-dom
       - rollup
+      - sax
       - solid-js
       - supports-color
+      - vm2
       - vue
       - webpack
       - webpack-chain
       - webpack-dev-server
+      - webpack-format-messages
 
-  '@tarojs/plugin-platform-tt@4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)':
+  '@tarojs/plugin-platform-tt@4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/service': 4.3.3(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
       webpack-sources: 3.8.1
 
-  '@tarojs/plugin-platform-weapp@4.3.3(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)':
+  '@tarojs/plugin-platform-weapp@4.4.0(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/service': 4.3.3(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/service': 4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
 
-  '@tarojs/plugin-platform-xhs@1.2.2(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/service@4.3.3(supports-color@7.2.0))(@tarojs/shared@4.3.3)':
+  '@tarojs/plugin-platform-xhs@1.2.2(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0))(@tarojs/shared@4.4.0)':
     dependencies:
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/service': 4.3.3(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/service': 4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
       webpack-sources: 3.2.3
 
-  '@tarojs/react@4.3.3(patch_hash=8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97)(react@19.3.1)':
+  '@tarojs/react@4.4.0(patch_hash=8934cc7bf82139cb88e35b6210b48efb4d2d2758851e87986da22f3ce1c8bb97)(react@19.3.1)':
     dependencies:
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
       react: 19.3.1
       react-reconciler: 0.29.0(react@19.3.1)
 
-  '@tarojs/router@4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))':
+  '@tarojs/router@4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))':
     dependencies:
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
-      '@tarojs/taro': 4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
+      '@tarojs/taro': 4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)
       dingtalk-jsapi: 2.15.6
       history: 5.3.0
       mobile-detect: 1.4.5
@@ -6662,22 +6718,30 @@ snapshots:
       tslib: 2.9.1
       universal-router: 9.2.1
 
-  '@tarojs/runner-utils@4.3.3(patch_hash=550d50a0ec37c94c1dd92a2e0843018400382694420876e55b25490e6f8c189b)(supports-color@7.2.0)':
+  '@tarojs/runner-utils@4.4.0(patch_hash=b6074bee9560f27da35d239e41c2249defc1e28e730c53baa8d6880a23b1bc33)(autoprefixer@10.7.1(postcss@8.5.35))(ora@5.4.1)(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)(tapable@2.3.6)':
     dependencies:
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/shared': 4.4.0
+      lodash: 4.18.1
+    optionalDependencies:
+      autoprefixer: 10.7.1(postcss@8.5.35)
+      ora: 5.4.1
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      tapable: 2.3.6
     transitivePeerDependencies:
       - supports-color
 
-  '@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)':
+  '@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)':
     dependencies:
-      '@tarojs/shared': 4.3.3
+      '@tarojs/shared': 4.4.0
       tslib: 2.9.1
 
-  '@tarojs/service@4.3.3(supports-color@7.2.0)':
+  '@tarojs/service@4.4.0(autoprefixer@10.7.1(postcss@8.5.35))(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)':
     dependencies:
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
-      '@tarojs/runner-utils': 4.3.3(patch_hash=550d50a0ec37c94c1dd92a2e0843018400382694420876e55b25490e6f8c189b)(supports-color@7.2.0)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/runner-utils': 4.4.0(patch_hash=b6074bee9560f27da35d239e41c2249defc1e28e730c53baa8d6880a23b1bc33)(autoprefixer@10.7.1(postcss@8.5.35))(ora@5.4.1)(picomatch@4.0.7)(postcss@8.5.35)(supports-color@7.2.0)(tapable@2.3.6)
+      '@tarojs/shared': 4.4.0
       joi: 17.13.9
       lodash: 4.18.1
       ora: 5.4.1
@@ -6685,17 +6749,33 @@ snapshots:
       tapable: 2.3.6
       webpack-merge: 5.10.0
     transitivePeerDependencies:
+      - autoprefixer
+      - detect-port
+      - html-minifier
+      - jsdom
+      - loader-utils
+      - miniprogram-simulate
+      - picomatch
+      - postcss
+      - postcss-html-transform
+      - postcss-import
+      - postcss-plugin-constparse
+      - postcss-pxtransform
+      - postcss-url
+      - sax
       - supports-color
+      - vm2
+      - webpack-format-messages
 
-  '@tarojs/shared@4.3.3': {}
+  '@tarojs/shared@4.4.0': {}
 
-  '@tarojs/taro-h5@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))':
+  '@tarojs/taro-h5@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))':
     dependencies:
-      '@tarojs/api': 4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/router': 4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)(@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35))
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/api': 4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/router': 4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)(@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35))
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
       abortcontroller-polyfill: 1.7.8
       base64-js: 1.5.1
       ics: 3.14.1
@@ -6709,13 +6789,13 @@ snapshots:
     transitivePeerDependencies:
       - '@tarojs/taro'
 
-  '@tarojs/taro@4.3.3(@tarojs/components@4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.3.3)(@types/react@19.3.4)(postcss@8.5.35)':
+  '@tarojs/taro@4.4.0(@tarojs/components@4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35))(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@tarojs/shared@4.4.0)(@types/react@19.3.4)(postcss@8.5.35)':
     dependencies:
-      '@tarojs/api': 4.3.3(@tarojs/runtime@4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5))(@tarojs/shared@4.3.3)
-      '@tarojs/components': 4.3.3(@tarojs/helper@4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
-      '@tarojs/helper': 4.3.3(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
-      '@tarojs/runtime': 4.3.3(patch_hash=67030f617d0cfda5e1d37e7fc07af284fb7278c72ada2d643f1183a79cf159e5)
-      '@tarojs/shared': 4.3.3
+      '@tarojs/api': 4.4.0(@tarojs/runtime@4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56))(@tarojs/shared@4.4.0)
+      '@tarojs/components': 4.4.0(@tarojs/helper@4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0))(@types/react@19.3.4)(postcss@8.5.35)
+      '@tarojs/helper': 4.4.0(patch_hash=fb00447252a34dc49bc98a58aeb67acc595c3fea97e44e5cc7ca3d9aa7fabe01)(supports-color@7.2.0)
+      '@tarojs/runtime': 4.4.0(patch_hash=b23dc6c02096558bc6c962546a51144a33eca7d8fabc3d9f0da799c02bc48e56)
+      '@tarojs/shared': 4.4.0
       '@types/postcss-url': 10.0.5
       postcss: 8.5.35
     optionalDependencies:
@@ -9338,12 +9418,6 @@ snapshots:
       tslib: 2.9.1
       upper-case-first: 2.0.2
 
-  seroval-plugins@1.9.4(seroval@1.9.12):
-    dependencies:
-      seroval: 1.9.12
-
-  seroval@1.9.12: {}
-
   set-value@4.1.0:
     dependencies:
       is-plain-object: 2.0.4
@@ -9423,12 +9497,6 @@ snapshots:
     dependencies:
       dot-case: 3.0.4
       tslib: 2.9.1
-
-  solid-js@2.0.6:
-    dependencies:
-      '@solidjs/signals': 2.0.6
-      seroval: 1.9.12
-      seroval-plugins: 1.9.4(seroval@1.9.12)
 
   source-map-js@1.3.0: {}
 

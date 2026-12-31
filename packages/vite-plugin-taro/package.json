@@ -83,7 +83,7 @@
         "@tailwindcss/node": "4.3.5",
         "@tailwindcss/oxide": "4.3.5",
         "@tailwindcss/vite": "4.3.5",
-        "@tarojs/shared": "4.3.3",
+        "@tarojs/shared": "4.4.0",
         "@vitejs/plugin-react": "^6.4.0",
         "core-js": "^3.52.0",
         "lightningcss": "1.33.0",

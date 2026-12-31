@@ -67,10 +67,10 @@ index 2bd6a91145ee0aae2c58838b36cfb9c6572c6f3e..68454f0ba5b0e8ee3d2231ea2b04c108
          recordMutation(record);
      }
 diff --git a/dist/dom/element.js b/dist/dom/element.js
-index 5690fbf94c4c88d6a27c49e519e4cfac775c94a3..27ed9bdab87dfaab81cfa6af3e2dd2ff3d1971dd 100644
+index 8669b221a5c761d8c668b9aef23193dbe0031780..e03d78277591863623365cffa4aa12d5974c321f 100644
 --- a/dist/dom/element.js
 +++ b/dist/dom/element.js
-@@ -93,7 +93,7 @@ class TaroElement extends TaroNode {
+@@ -99,7 +99,7 @@ class TaroElement extends TaroNode {
      setAttribute(qualifiedName, value) {
          process.env.NODE_ENV !== 'production' && warn(isString(value) && value.length > PROPERTY_THRESHOLD, `元素 ${this.nodeName} 的 ${qualifiedName} 属性值数据量过大，可能会影响渲染性能。考虑降低图片转为 base64 的阈值或在 CSS 中使用 base64。`);
          const isPureView = this.nodeName === VIEW && !isHasExtractProp(this) && !this.isAnyEventBinded();
@@ -79,7 +79,7 @@ index 5690fbf94c4c88d6a27c49e519e4cfac775c94a3..27ed9bdab87dfaab81cfa6af3e2dd2ff
              MutationObserver.record({
                  target: this,
                  type: "attributes" /* MutationRecordType.ATTRIBUTES */,
-@@ -180,12 +180,14 @@ class TaroElement extends TaroNode {
+@@ -186,12 +186,14 @@ class TaroElement extends TaroNode {
      }
      removeAttribute(qualifiedName) {
          const isStaticView = this.nodeName === VIEW && isHasExtractProp(this) && !this.isAnyEventBinded();
@@ -101,7 +101,7 @@ index 5690fbf94c4c88d6a27c49e519e4cfac775c94a3..27ed9bdab87dfaab81cfa6af3e2dd2ff
              this.style.cssText = '';
          }
 diff --git a/dist/dom/node.js b/dist/dom/node.js
-index 1c0bed2551264edf31123dc8d2b03d7ebc29b0a4..3d6f6cddc83b352c5fc18028ea1a30f93a4ddeaa 100644
+index 56155291d5e47ad26dfbccba075295352d8f89a8..4dcff26aa161a128f9a502665672cab59391d339 100644
 --- a/dist/dom/node.js
 +++ b/dist/dom/node.js
 @@ -114,8 +114,13 @@ class TaroNode extends TaroEventTarget {

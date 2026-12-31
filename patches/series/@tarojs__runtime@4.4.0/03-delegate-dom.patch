@@ -1,5 +1,5 @@
 diff --git a/dist/dom/element.d.ts b/dist/dom/element.d.ts
-index 354bfc00bc34df0c4248acb6aafe2b4b679130be..c159224fb0ce38ec8cba64f9f3debb6285821ff5 100644
+index f2845dae1a762673b1ded1979637991f1d2e0280..a0b3037eaa26fbfc6a380ecbb84d2e54f54ed1d1 100644
 --- a/dist/dom/element.d.ts
 +++ b/dist/dom/element.d.ts
 @@ -30,13 +30,31 @@ declare class TaroElement extends TaroNode {
@@ -35,10 +35,10 @@ index 354bfc00bc34df0c4248acb6aafe2b4b679130be..c159224fb0ce38ec8cba64f9f3debb62
  }
  
 diff --git a/dist/dom/element.js b/dist/dom/element.js
-index e1f059f49f8ee144e36e807dac71e36ac7165f71..5690fbf94c4c88d6a27c49e519e4cfac775c94a3 100644
+index ff947c6da0d9b115fb098bd67c8d57d551b2b896..8669b221a5c761d8c668b9aef23193dbe0031780 100644
 --- a/dist/dom/element.js
 +++ b/dist/dom/element.js
-@@ -126,6 +126,18 @@ class TaroElement extends TaroNode {
+@@ -132,6 +132,18 @@ class TaroElement extends TaroNode {
                  }
                  break;
          }
@@ -57,7 +57,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..5690fbf94c4c88d6a27c49e519e4cfac
          // Serialization
          if (!this._root)
              return;
-@@ -190,6 +202,16 @@ class TaroElement extends TaroNode {
+@@ -196,6 +208,16 @@ class TaroElement extends TaroNode {
                  removeDatasetAttribute(this, qualifiedName);
              }
          }
@@ -74,7 +74,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..5690fbf94c4c88d6a27c49e519e4cfac
          // Serialization
          if (!this._root)
              return;
-@@ -284,32 +306,35 @@ class TaroElement extends TaroNode {
+@@ -290,32 +312,35 @@ class TaroElement extends TaroNode {
          return listeners != null;
      }
      addEventListener(type, handler, options) {
@@ -196,7 +196,7 @@ index d06902c2239335adb5df57cc27b84ab3d9eb938b..73bb19548c9737b74174a64a261ef08c
  
  export { TaroEvent, createEvent, eventHandler, eventHandlerTTDom };
 diff --git a/dist/dom/event.js b/dist/dom/event.js
-index 876296f74a9cae7ec27db843346eb6fa2f26beb8..b911e7dccf3b830ae5c3a4e231d65781c53d9dfd 100644
+index b4afddd2217d640c67f0ffb3172c21d84e9c91bb..b1a0d4c6479134d1af221d361cc24a29699270d0 100644
 --- a/dist/dom/event.js
 +++ b/dist/dom/event.js
 @@ -104,7 +104,27 @@ function getEventCBResult(event) {
@@ -253,10 +253,12 @@ index 6665d2b1b81c451e1706cc06026daf3ff20f275e..630d5404c44b286649144784fc9739cf
 -export { bumpNearestCtxEpochForRoot, getNearestCtx, isNearestCtxEnv };
 +export { bumpNearestCtxEpochForRoot, getCachedNearestCtx, getNearestCtx, invalidateNearestCtx, isNearestCtxEnv };
 diff --git a/dist/dom/nearest-ctx.js b/dist/dom/nearest-ctx.js
-index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e792b861f1 100644
+index 3a9e53c06eb6d7a8cdf7ce8a726229eead30eee5..e53701a25595ec461a02ea562c2d4d94e3585335 100644
 --- a/dist/dom/nearest-ctx.js
 +++ b/dist/dom/nearest-ctx.js
-@@ -1,8 +1,12 @@
+@@ -1,10 +1,14 @@
+ // Tokens identify roots without keeping a moved node's previous root alive.
+ const nearestCtxRootTokens = new WeakMap();
 +// Template context reads reuse values until a root epoch change invalidates them.
  const nearestCtxCache = new WeakMap();
  function isNearestCtxEnv() {
@@ -269,7 +271,7 @@ index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e7
      if (!isNearestCtxEnv()) {
          return undefined;
      }
-@@ -36,6 +40,11 @@ function resolveNearestCtxValue(node, root) {
+@@ -43,6 +47,11 @@ function resolveNearestCtxValue(node, root) {
      }
      return (_a = root.ctx) !== null && _a !== void 0 ? _a : null;
  }
@@ -281,7 +283,7 @@ index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e7
  function bumpNearestCtxEpochForRoot(root) {
      if (!isNearestCtxEnv() || root == null) {
          return;
-@@ -45,5 +54,5 @@ function bumpNearestCtxEpochForRoot(root) {
+@@ -52,5 +61,5 @@ function bumpNearestCtxEpochForRoot(root) {
      }
  }
  
@@ -331,11 +333,11 @@ index c8d91a90541ff698097c4843a3ab13d72de19344..78a7fd41995215951d692a2c1e0762a7
      hasChildNodes(): boolean;
      enqueueUpdate(payload: UpdatePayload): void;
 diff --git a/dist/dom/node.js b/dist/dom/node.js
-index f60d30cf6e7fbbf921747f8e3d33992bfe9326eb..f00d5c9f9271cbf53adb5609e3cd68e799f7abad 100644
+index 437e349e58d2ac27a393eda7467fb191b89147dc..347ee43878ea640124b2fbce897af904cd7ad8fb 100644
 --- a/dist/dom/node.js
 +++ b/dist/dom/node.js
 @@ -6,7 +6,7 @@ import { hydrate } from '../hydrate.js';
- import { incrementId, isComment, extend } from '../utils/index.js';
+ import { isComment, extend, incrementId } from '../utils/index.js';
  import { eventSource } from './event-source.js';
  import { TaroEventTarget } from './event-target.js';
 -import { getNearestCtx, bumpNearestCtxEpochForRoot } from './nearest-ctx.js';
@@ -673,7 +675,7 @@ index c61fb312438fc85a2d94852b699da663cc835254..4e151e2880bbf7ecdf3521e01bb66d48
  
  export { TaroText };
 diff --git a/dist/dsl/common.js b/dist/dsl/common.js
-index 2d981033285f2c4266a3f4c12a774cac68656375..14f10f73c8a81435c61b63f619ddf968b0e8e7ad 100644
+index 3ac50b9f46835d487dd5e9add8646f008c372cc5..a254fe7c0688c21497dd87555db3928daea8ee70 100644
 --- a/dist/dsl/common.js
 +++ b/dist/dsl/common.js
 @@ -4,7 +4,7 @@ import { taroWindowProvider } from '../bom/window.js';
@@ -694,7 +696,25 @@ index 2d981033285f2c4266a3f4c12a774cac68656375..14f10f73c8a81435c61b63f619ddf968
                      pageElement.ctx = null;
                  }
              });
-@@ -289,7 +289,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
+@@ -244,7 +244,7 @@ function createComponentConfig(component, componentName, data) {
+                 safeExecute(path, ON_LOAD);
+                 if (process.env.TARO_PLATFORM !== 'web') {
+                     componentElement.ctx = this;
+-                    bumpNearestCtxEpochForRoot(componentElement);
++                    invalidateNearestCtx(componentElement);
+                     if (process.env.TARO_ENV !== 'tt' || !isEnableTTDom()) {
+                         componentElement.performUpdate(true);
+                     }
+@@ -260,7 +260,7 @@ function createComponentConfig(component, componentName, data) {
+                 instances.delete(path);
+                 if (componentElement) {
+                     componentElement.ctx = null;
+-                    bumpNearestCtxEpochForRoot(componentElement);
++                    invalidateNearestCtx(componentElement);
+                 }
+             });
+         },
+@@ -295,7 +295,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
                      const el = env.document.getElementById(componentId);
                      if (el) {
                          el.ctx = this;
@@ -703,7 +723,7 @@ index 2d981033285f2c4266a3f4c12a774cac68656375..14f10f73c8a81435c61b63f619ddf968
                      }
                  }
              },
-@@ -306,7 +306,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
+@@ -312,7 +312,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
                      const el = env.document.getElementById(componentId);
                      if (el) {
                          el.ctx = null;
@@ -713,7 +733,7 @@ index 2d981033285f2c4266a3f4c12a774cac68656375..14f10f73c8a81435c61b63f619ddf968
                  }
              }
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index b45065cb4aec45fbc6e84a5d878a3769c2d8ab1e..2f81ed357b3d6c351408f0cc762cb3c783df9073 100644
+index a80fdd9347a93ebc782618b2b2d40eecb5e0e449..fe11d5cd9fedded0d8bb64cc4181934624437d85 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -13,7 +13,7 @@ export { TaroDocument } from './dom/document.js';
@@ -726,7 +746,7 @@ index b45065cb4aec45fbc6e84a5d878a3769c2d8ab1e..2f81ed357b3d6c351408f0cc762cb3c7
  export { TaroRootElement } from './dom/root.js';
  export { ShadowRoot } from './dom/shadow-root.js';
 diff --git a/dist/index.js b/dist/index.js
-index 3c9fea98872dd80c9743ff1832e06c7e12000ade..f294a916ed321015db5c382368de9883d6f14244 100644
+index 1b0f90d43ad1f6406930ccaf903eb4d48c297471..401bdd363f6c4460f54866823d86ab28a84c7348 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -14,7 +14,7 @@ export { TaroDocument } from './dom/document.js';

@@ -6,25 +6,25 @@ pnpm applies one combined patch to each package version. We maintain **28 featur
 
 | Package | Ordered feature patches | Purpose |
 | --- | --- | --- |
-| `@tarojs/helper@4.3.3` | `01-lazy-compiler-dependencies` | Defer loading esbuild and SWC to Taro's compiler paths so VPT's template comparisons can use the upstream helpers independently. |
-| `@tarojs/plugin-html@4.3.3` | `01-html-elements` | Populate upstream HTML inline/block element sets and share their pure classifications and semantic classes between templates and native DOM hosts. |
-| `@tarojs/plugin-framework-react@4.3.3` | `01-react19-root-api` | Use React 19 concurrent roots for App and standalone native-component entries; make standalone native-component setup explicitly synchronous with `flushSync`. |
+| `@tarojs/helper@4.4.0` | `01-lazy-compiler-dependencies` | Defer loading esbuild and SWC to Taro's compiler paths so VPT's template comparisons can use the upstream helpers independently. |
+| `@tarojs/plugin-html@4.4.0` | `01-html-elements` | Populate upstream HTML inline/block element sets and share their pure classifications and semantic classes between templates and native DOM hosts. |
+| `@tarojs/plugin-framework-react@4.4.0` | `01-react19-root-api` | Use React 19 concurrent roots for App and standalone native-component entries; make standalone native-component setup explicitly synchronous with `flushSync`. |
 | | `02-mini-app-page-rendering` | Create custom App containers as logical roots and place Page children in an opaque outlet inside the singleton React App. |
 | | `03-h5-router-container` | Give H5 Page children a dedicated `taro_router` container so routing CSS does not target unrelated App siblings. |
 | | `04-page-prerender` | Deduplicate queued and rendered Page identities for caller-controlled prerendering. Preserve the original queue, render/unmount flow, mount signature and native update scheduling. |
 | | `05-page-host-context` | Select the existing Mini Page root's host type and present native Pages through root updates. |
-| | `06-react-framework-runtime` | Scope the framework runtime to React so the Mini development graph resolves only the supported renderer. |
-| `@tarojs/react@4.3.3` | `01-react19-reconciler` | Target the pinned React 19 reconciler contract directly: concurrent roots, commit updates, scoped event priorities, error callbacks and distinct synchronous callback/work flushing. Remove legacy render APIs and align declarations. |
+| | `06-react-framework-runtime` | Use React with VPT’s Page capsule HMR. Keep the shared React metadata and route snapshot in the application runtime. |
+| `@tarojs/react@4.4.0` | `01-react19-reconciler` | Target the pinned React 19 reconciler contract directly: concurrent roots, commit updates, scoped event priorities, error callbacks and distinct synchronous callback/work flushing. Remove legacy render APIs and align declarations. |
 | | `02-renderer-host` | Delegate node creation, form classification and commit boundaries through VPT's private renderer-host import, and expose the generic host type. |
 | | `03-page-host-context` | Delegate Page-root type and child host-context selection to required host callbacks. |
 | | `04-event-handler-replacement` | Add replacement React callbacks before removing their predecessors, preserving continuous native subscriptions and logical handler order. |
 | | `05-style-update-batching` | Expose a synchronous style-prop boundary so the WX DOM host serializes and forwards the final logical style once. |
 | | `06-development-element-attributes` | Omit direct React-element host attributes during development, preserving React 19 Fast Refresh and production output. |
-| `@tarojs/runner-utils@4.3.3` | `01-lazy-scss-bundler` | Load Taro's Sass compiler only when bundling Sass so template comparisons can import the upstream platform modules independently. |
-| `@tarojs/runtime@4.3.3` | `01-mini-app-page-rendering` | Construct the App host as a scheduler, derive initial reset paths from the root prefix, and stop App serialization at the Page outlet. |
+| `@tarojs/runner-utils@4.4.0` | `01-lazy-scss-bundler` | Load Taro's Sass compiler only when bundling Sass so template comparisons can import the upstream platform modules independently. |
+| `@tarojs/runtime@4.4.0` | `01-mini-app-page-rendering` | Construct the App host as a scheduler, derive initial reset paths from the root prefix, and stop App serialization at the Page outlet. |
 | | `02-page-lifecycle` | Support object-or-factory Page data and caller-owned Page mounting with Taro lifecycle ordering and teardown. |
 | | `03-delegate-dom` | Delegate DOM presentation and context lookup/invalidation to the selected host, and create replacement text through ownerDocument. Taro retains logical state, event identities and mutation records; template defaults retain payload preparation and epoch-based context caching. |
-| | `04-clone-delegation` | Construct clones through existing presentation delegates, preserving fresh identity, parent links and dynamic style accessors. |
+| | `04-clone-delegation` | Construct clones through existing presentation delegates, preserving fresh identity, parent links, dynamic style accessors and renderer-specific WeChat HTML span names. |
 | | `05-same-parent-moves` | Reorder existing siblings through one insertion delegate, retain logical identity and lazily serialize the final template child list. |
 | | `06-mutation-observer-fast-path` | Prepare mutation records, old-value snapshots and sibling metadata only while observers are registered. |
 | | `07-template-hydration` | Allocate lazy hydration callbacks when constructing template payloads. |
@@ -49,7 +49,7 @@ Taro's `insertBefore` and `removeChild` invoke `delegateChildInsertion` and `del
 
 `05-same-parent-moves` keeps same-parent reordering inside `insertBefore`: it splices the existing child out of the logical array while retaining its parent and event indexes, inserts at the current anchor, and invokes `delegateChildInsertion` once. Its optional `previousIndex` identifies a move, including index zero. The template default queues a lazy full child-list reset so append, replacement and multiple moves serialize the final order. Native hosts directly insert the attached node. WX custom components receive `moved` for same-parent reordering; actual deletion receives `detached`, and cross-parent movement retains removal followed by insertion. Self-insertion and self-replacement leave the tree unchanged. Ordinary insertion mutation records remain in Taro, and context invalidation follows the selected host policy. Array searches and splices remain O(N) per move for N siblings, with O(1) extra move metadata; template hydration retains its existing subtree cost.
 
-`03-delegate-dom` keeps nearest-context lookup in the template `_scope` getter, and the exported `getNearestCtx(node)` reads that property. Templates retain the environment and rooted-node checks, WeakMap cache and root epochs: cache hits skip the nearest-context scan, and child mutations invalidate after presentation with one root lookup through `delegateContextInvalidation()`. Page context binding/unbinding and recursive-component attachment/detachment use `invalidateNearestCtx(node)` to select the same invalidation policy. WX and TT DOM hosts set `_scope` to a constant undefined value and install a no-op invalidation delegate. Both native scope entry points return undefined for attached and detached nodes, even when Page or component contexts are bound. Native lookup and invalidation are O(1); template scope reads retain their O(depth) root check and cached nearest-context results. Template invalidation ordering, payload serialization and observer behavior are preserved.
+`03-delegate-dom` keeps nearest-context lookup in the template `_scope` getter, and the exported `getNearestCtx(node)` reads that property. Templates retain the environment and rooted-node checks, WeakMap cache and root epochs: cache hits require the same root token and epoch, skipping the nearest-context scan. Child mutations invalidate after presentation with one root lookup through `delegateContextInvalidation()`. Pages, components and recursive components use `invalidateNearestCtx(node)` on context binding and teardown to select the same invalidation policy. WX and TT DOM hosts set `_scope` to a constant undefined value and install a no-op invalidation delegate. Both native scope entry points return undefined for attached and detached nodes, even when Page or component contexts are bound. Native lookup and invalidation are O(1); template scope reads retain their O(depth) root check and cached nearest-context results. Template invalidation ordering, payload serialization and observer behavior are preserved.
 
 `06-mutation-observer-fast-path` exposes `MutationObserver.hasObservers` as an O(1) read of the existing observer registrations. Child, text, attribute and style mutations check it before preparing records. With no registered observers, style changes skip old-CSS serialization, child insertions/removals skip record-only sibling searches, and `textContent` skips its old-child snapshot and aggregate record. Registered observers retain mutation ordering, old values, subtree matching, `takeRecords` and asynchronous delivery; the existing registration list remains the only observer-presence state. Presentation delegates and template scheduling retain their existing behavior. This removes observer-metadata searches that otherwise accumulate O(N²) work when appending N siblings without observers; logical reordering still uses its existing array searches and splices.
 
@@ -141,7 +141,7 @@ pnpm build:plugin
 To work on one package:
 
 ```sh
-pnpm patches:build @tarojs/runtime@4.3.3
+pnpm patches:build @tarojs/runtime@4.4.0
 ```
 
 The composer:
@@ -166,13 +166,13 @@ For example, editing the runtime's first feature (Bash example; use an absolute 
 repo="$PWD"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-pnpm patch @tarojs/runtime@4.3.3 --ignore-existing --edit-dir "$work/package"
+pnpm patch @tarojs/runtime@4.4.0 --ignore-existing --edit-dir "$work/package"
 git -C "$work/package" init --quiet --object-format=sha1
 git -C "$work/package" -c core.autocrlf=false add --force --all
 
 # For a later feature, apply all earlier feature files here with git apply --index.
 base="$(git -C "$work/package" write-tree)"
-feature="$repo/patches/series/@tarojs__runtime@4.3.3/01-mini-app-page-rendering.patch"
+feature="$repo/patches/series/@tarojs__runtime@4.4.0/01-mini-app-page-rendering.patch"
 git -C "$work/package" apply --index "$feature"
 
 # Edit the extracted package files now. For a new feature, omit the preceding apply.
@@ -182,7 +182,7 @@ git -C "$work/package" diff --cached --binary --full-index \
   --no-color --no-ext-diff --no-textconv --no-renames \
   --src-prefix=a/ --dst-prefix=b/ "$base" -- > "$feature"
 
-pnpm patches:build @tarojs/runtime@4.3.3
+pnpm patches:build @tarojs/runtime@4.4.0
 pnpm install
 ```
 

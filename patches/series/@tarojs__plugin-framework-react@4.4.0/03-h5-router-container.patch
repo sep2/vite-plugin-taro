@@ -1,8 +1,8 @@
 diff --git a/dist/runtime.js b/dist/runtime.js
-index 2dde5be36952382f13e58552944684c3aa783d70..9808dbc07ac8502d912e9bf8daa9729cac519f8a 100644
+index 8e641e16d032cfa1b0e8b6fdfe3b29fadb397087..566a2529310f59f8a27b62af53266246f9922bd3 100644
 --- a/dist/runtime.js
 +++ b/dist/runtime.js
-@@ -152,7 +152,6 @@ var taroHooks = /*#__PURE__*/Object.freeze({
+@@ -251,7 +251,6 @@ function getReactComponentDOMRoots(instance) {
  
  let h$1;
  let ReactDOM$1;
@@ -10,7 +10,7 @@ index 2dde5be36952382f13e58552944684c3aa783d70..9808dbc07ac8502d912e9bf8daa9729c
  const pageKeyId = incrementId();
  function setReconciler(ReactDOM) {
      hooks.tap('getLifecycle', function (instance, lifecycle) {
-@@ -272,7 +271,6 @@ function createReactApp(App, react, dom, config) {
+@@ -431,7 +430,6 @@ function createReactApp(App, react, dom, config) {
      reactMeta.R = react;
      h$1 = react.createElement;
      ReactDOM$1 = dom;
@@ -18,7 +18,7 @@ index 2dde5be36952382f13e58552944684c3aa783d70..9808dbc07ac8502d912e9bf8daa9729c
      const appInstanceRef = react.createRef();
      const isReactComponent = isClassComponent(react, App);
      let appWrapper;
-@@ -346,11 +344,13 @@ function createReactApp(App, react, dom, config) {
+@@ -513,11 +511,13 @@ function createReactApp(App, react, dom, config) {
              const pageElements = elements.slice();
              /*
               * Keep Page elements as ordinary App children so Context, effects, refs, state, and HMR retain one React tree.

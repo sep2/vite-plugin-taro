@@ -80,7 +80,7 @@ for (const target of ['wx', 'zfb', 'tb', 'tt', 'xhs'] as const) {
                 assert.equal(Taro.pxTransform(100), '100rpx')
                 Taro.initPxTransform({ designWidth: 375, deviceRatio: { 375: 2 } })
                 assert.equal(Taro.pxTransform(100), '200rpx')
-                assert.equal(pxTransform(12.5), '24rpx')
+                assert.equal(pxTransform(12.5), '25rpx')
             }
         `,
             target

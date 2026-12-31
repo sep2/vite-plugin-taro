@@ -18,9 +18,9 @@ overrides:
   # Vite watches stylesheets and uses the Sass compiler API.
   'sass>@parcel/watcher': '-'
   # VPT uses Taro's template helpers; Vite owns application compilation.
-  '@tarojs/helper@4.3.3>esbuild': '-'
-  '@tarojs/helper@4.3.3>@swc/core': '-'
-  '@tarojs/helper@4.3.3>@swc/register': '-'
+  '@tarojs/helper@4.4.0>esbuild': '-'
+  '@tarojs/helper@4.4.0>@swc/core': '-'
+  '@tarojs/helper@4.4.0>@swc/register': '-'
   # Use patched glob and minimatch versions throughout c8's coverage file selection.
   'test-exclude@8.0.0>glob': 15.0.20
   'test-exclude@8.0.0>minimatch': 11.0.31
@@ -30,12 +30,12 @@ overrides:
   'svgo@4.1.0>css-what': 8.1.0
   'svgo@4.1.0>css-select': 7.0.0
   # VPT uses Rolldown and Vite's style pipeline rather than Taro's compiler utilities.
-  '@tarojs/runner-utils@4.3.3>rollup': '-'
-  '@tarojs/runner-utils@4.3.3>scss-bundle': '-'
+  '@tarojs/runner-utils@4.4.0>rollup': '-'
+  '@tarojs/runner-utils@4.4.0>scss-bundle': '-'
   # The runtime build copies H5 APIs and metadata, never the upstream Babel-based compiler entry.
-  '@tarojs/plugin-platform-h5@4.3.3>babel-plugin-transform-taroapi': '-'
+  '@tarojs/plugin-platform-h5@4.4.0>babel-plugin-transform-taroapi': '-'
   # Taro's optional React types peer also supports the workspace's React 19 renderer.
-  '@tarojs/taro@4.3.3>@types/react:peer': '^18 || ^19'
+  '@tarojs/taro@4.4.0>@types/react:peer': '^18 || ^19'
 
 allowBuilds:
   '@biomejs/biome': false
@@ -43,10 +43,30 @@ allowBuilds:
   core-js: false
 
 patchedDependencies:
-  '@tarojs/helper@4.3.3': patches/generated/@tarojs__helper@4.3.3.patch
-  '@tarojs/plugin-html@4.3.3': patches/generated/@tarojs__plugin-html@4.3.3.patch
-  '@tarojs/plugin-framework-react@4.3.3': patches/generated/@tarojs__plugin-framework-react@4.3.3.patch
-  '@tarojs/react@4.3.3': patches/generated/@tarojs__react@4.3.3.patch
-  '@tarojs/runner-utils@4.3.3': patches/generated/@tarojs__runner-utils@4.3.3.patch
-  '@tarojs/runtime@4.3.3': patches/generated/@tarojs__runtime@4.3.3.patch
+  '@tarojs/helper@4.4.0': patches/generated/@tarojs__helper@4.4.0.patch
+  '@tarojs/plugin-html@4.4.0': patches/generated/@tarojs__plugin-html@4.4.0.patch
+  '@tarojs/plugin-framework-react@4.4.0': patches/generated/@tarojs__plugin-framework-react@4.4.0.patch
+  '@tarojs/react@4.4.0': patches/generated/@tarojs__react@4.4.0.patch
+  '@tarojs/runner-utils@4.4.0': patches/generated/@tarojs__runner-utils@4.4.0.patch
+  '@tarojs/runtime@4.4.0': patches/generated/@tarojs__runtime@4.4.0.patch
   canvas-confetti@1.9.4: patches/generated/canvas-confetti@1.9.4.patch
+
+minimumReleaseAgeExclude:
+  - '@tarojs/api@4.4.0'
+  - '@tarojs/components-react@4.4.0'
+  - '@tarojs/components@4.4.0'
+  - '@tarojs/helper@4.4.0'
+  - '@tarojs/plugin-framework-react@4.4.0'
+  - '@tarojs/plugin-html@4.4.0'
+  - '@tarojs/plugin-platform-alipay@4.4.0'
+  - '@tarojs/plugin-platform-h5@4.4.0'
+  - '@tarojs/plugin-platform-tt@4.4.0'
+  - '@tarojs/plugin-platform-weapp@4.4.0'
+  - '@tarojs/react@4.4.0'
+  - '@tarojs/router@4.4.0'
+  - '@tarojs/runner-utils@4.4.0'
+  - '@tarojs/runtime@4.4.0'
+  - '@tarojs/service@4.4.0'
+  - '@tarojs/shared@4.4.0'
+  - '@tarojs/taro-h5@4.4.0'
+  - '@tarojs/taro@4.4.0'

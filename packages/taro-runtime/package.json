@@ -11,6 +11,11 @@
             "import": "./dist/runtime/index.js",
             "default": "./dist/runtime/index.js"
         },
+        "./runtime/raf": {
+            "types": "./dist/runtime/bom/raf.d.ts",
+            "import": "./dist/runtime/bom/raf.js",
+            "default": "./dist/runtime/bom/raf.js"
+        },
         "./runtime/tt-document": {
             "types": "./types/tt-document.d.ts",
             "import": "./dist/runtime/bom/document.js",
@@ -159,7 +164,7 @@
     },
     "homepage": "https://vpt.js.org",
     "engines": {
-        "node": ">=22"
+        "node": ">=22.13.0"
     },
     "scripts": {
         "build": "node ./scripts/build.ts",
@@ -167,7 +172,7 @@
     },
     "dependencies": {
         "@stencil/core": "2.22.3",
-        "@tarojs/shared": "4.3.3",
+        "@tarojs/shared": "4.4.0",
         "abortcontroller-polyfill": "^1.7.8",
         "base64-js": "^1.5.1",
         "hammerjs": "^2.0.10",
@@ -191,20 +196,20 @@
         "react-dom": "^19.3.1"
     },
     "devDependencies": {
-        "@tarojs/api": "4.3.3",
-        "@tarojs/components": "4.3.3",
-        "@tarojs/plugin-framework-react": "4.3.3",
-        "@tarojs/plugin-html": "4.3.3",
-        "@tarojs/plugin-platform-alipay": "4.3.3",
-        "@tarojs/plugin-platform-h5": "4.3.3",
-        "@tarojs/plugin-platform-tt": "4.3.3",
-        "@tarojs/plugin-platform-weapp": "4.3.3",
+        "@tarojs/api": "4.4.0",
+        "@tarojs/components": "4.4.0",
+        "@tarojs/plugin-framework-react": "4.4.0",
+        "@tarojs/plugin-html": "4.4.0",
+        "@tarojs/plugin-platform-alipay": "4.4.0",
+        "@tarojs/plugin-platform-h5": "4.4.0",
+        "@tarojs/plugin-platform-tt": "4.4.0",
+        "@tarojs/plugin-platform-weapp": "4.4.0",
         "@tarojs/plugin-platform-xhs": "1.2.2",
-        "@tarojs/react": "4.3.3",
-        "@tarojs/router": "4.3.3",
-        "@tarojs/runtime": "4.3.3",
-        "@tarojs/taro": "4.3.3",
-        "@tarojs/taro-h5": "4.3.3",
+        "@tarojs/react": "4.4.0",
+        "@tarojs/router": "4.4.0",
+        "@tarojs/runtime": "4.4.0",
+        "@tarojs/taro": "4.4.0",
+        "@tarojs/taro-h5": "4.4.0",
         "@types/node": "^26.6.12",
         "@types/react": "^19.3.4",
         "typescript": "^7.1.2"

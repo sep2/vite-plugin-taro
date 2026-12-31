@@ -1,8 +1,8 @@
 diff --git a/dist/runtime.js b/dist/runtime.js
-index 8a22ddaf7e3321ad3fc628ed416ba8f0b6bc9626..f3506cbdb608c8ce5f26b35e2f641e86bc145e8a 100644
+index 642e8a27e6cf8bc7b44dd9944b80a9a5040f28b3..8b91f75bbbc42569525620b4d258b5dcb880face 100644
 --- a/dist/runtime.js
 +++ b/dist/runtime.js
-@@ -250,7 +250,7 @@ function connectReactPage(R, id) {
+@@ -399,7 +399,7 @@ function connectReactPage(R, id) {
                      return h$1('div', { id, className: 'taro_page' }, children);
                  }
                  else {
@@ -10,8 +10,8 @@ index 8a22ddaf7e3321ad3fc628ed416ba8f0b6bc9626..f3506cbdb608c8ce5f26b35e2f641e86
 +                    return h$1(ReactDOM$1.getPageRootType(id), { id }, children);
                  }
              }
-         };
-@@ -636,7 +636,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
+         }
+@@ -857,7 +857,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
      }
      const pageObj = {
          options: pageConfig,
@@ -20,7 +20,7 @@ index 8a22ddaf7e3321ad3fc628ed416ba8f0b6bc9626..f3506cbdb608c8ce5f26b35e2f641e86
              hasLoaded = new Promise(resolve => { loadResolver = resolve; });
              Current.page = this;
              this.config = pageConfig || {};
-@@ -655,7 +655,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
+@@ -878,7 +878,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
                  safeExecute($taroPath, ONLOAD, this.$taroParams);
                  loadResolver();
                  pageElement.ctx = this;

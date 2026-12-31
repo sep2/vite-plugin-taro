@@ -1,5 +1,5 @@
 diff --git a/dist/dom/element.d.ts b/dist/dom/element.d.ts
-index c159224fb0ce38ec8cba64f9f3debb6285821ff5..06c95ed23c1b2c038f502b20ddb7470a94734da9 100644
+index a0b3037eaa26fbfc6a380ecbb84d2e54f54ed1d1..7b81480b6c90d35ac88e21be04385b23d4ac2044 100644
 --- a/dist/dom/element.d.ts
 +++ b/dist/dom/element.d.ts
 @@ -29,6 +29,8 @@ declare class TaroElement extends TaroNode {
@@ -12,10 +12,10 @@ index c159224fb0ce38ec8cba64f9f3debb6285821ff5..06c95ed23c1b2c038f502b20ddb7470a
      /**
       * 逻辑属性、ID/dataset 和 mutation 记录更新后调用，尚未转换模板属性别名。
 diff --git a/dist/dom/element.js b/dist/dom/element.js
-index 27ed9bdab87dfaab81cfa6af3e2dd2ff3d1971dd..cb344f3e09ea00dbdbd3c68948c9080a88255b49 100644
+index e03d78277591863623365cffa4aa12d5974c321f..e20d3a674cfbe2e99313b184cc27475169e94982 100644
 --- a/dist/dom/element.js
 +++ b/dist/dom/element.js
-@@ -90,9 +90,13 @@ class TaroElement extends TaroNode {
+@@ -96,9 +96,13 @@ class TaroElement extends TaroNode {
      blur() {
          this.setAttribute(FOCUS, false);
      }
@@ -30,7 +30,7 @@ index 27ed9bdab87dfaab81cfa6af3e2dd2ff3d1971dd..cb344f3e09ea00dbdbd3c68948c9080a
          if (qualifiedName !== STYLE && MutationObserver.hasObservers) {
              MutationObserver.record({
                  target: this,
-@@ -179,7 +183,7 @@ class TaroElement extends TaroNode {
+@@ -185,7 +189,7 @@ class TaroElement extends TaroNode {
          }
      }
      removeAttribute(qualifiedName) {

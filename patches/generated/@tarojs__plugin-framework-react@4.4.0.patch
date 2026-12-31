@@ -1,0 +1,479 @@
+diff --git a/dist/runtime.js b/dist/runtime.js
+index 0af9d9b002b8ac62da0da776b8ab327a83f45b61..7d03466b6d0bb1b2763dbe2c9c3c48f057b9d64b 100644
+--- a/dist/runtime.js
++++ b/dist/runtime.js
+@@ -1,27 +1,11 @@
+ import { EMPTY_OBJ, isFunction, isArray, ensure, hooks, isUndefined } from '@tarojs/shared';
+-import { document, isElement, Current, getPageInstance, injectPageInstance, incrementId, perf, PAGE_INIT, CONTAINER, removePageInstance, safeExecute, eventHandler, window, CONTEXT_ACTIONS, ON_HIDE, eventCenter, getOnHideEventKey, ON_SHOW, requestAnimationFrame, getOnShowEventKey, ON_READY, getOnReadyEventKey, getPath, getCurrentInstance, bumpNearestCtxEpochForRoot, addLeadingSlash, createPageConfig, ON_LOAD } from '@tarojs/runtime';
+-import { __rest } from 'tslib';
++import { document, isElement, Current, getPageInstance, injectPageInstance, incrementId, perf, PAGE_INIT, CONTAINER, removePageInstance, safeExecute, eventHandler, window, CONTEXT_ACTIONS, ON_HIDE, eventCenter, getOnHideEventKey, ON_SHOW, requestAnimationFrame, getOnShowEventKey, ON_READY, getOnReadyEventKey, getPath, getCurrentInstance, bumpNearestCtxEpochForRoot, addLeadingSlash } from '@tarojs/runtime';
+ 
+-var _a, _b;
+-// reactMeta 是模块级可变单例，R 与 PageContext 由 createReactApp 等入口函数在
+-// 冷启动时赋值。开发态 HMR 使本模块 factory 重新执行时，模块级单例会重置为
+-// EMPTY_OBJ，但 createReactApp 只在入口 bootstrap 冷启动执行一次、不会重跑，
+-// 导致 R 为空、后续 React.useContext is not a function。故借助 module.hot 的
+-// 模块级 data 做跨 factory 重建持久：同一 bundle 内重执行复用原对象，不同 bundle
+-// （同页多份独立 runtime）的 module.hot 互不相通，天然保持运行时隔离。
+-const hot = (typeof module !== 'undefined' ? module.hot : undefined);
+-const reactMeta = ((_a = hot === null || hot === void 0 ? void 0 : hot.data) === null || _a === void 0 ? void 0 : _a.reactMeta) || {
++// VPT keeps the React runtime alive across Page capsule updates.
++const reactMeta = {
+     PageContext: EMPTY_OBJ,
+     R: EMPTY_OBJ,
+ };
+-(_b = hot === null || hot === void 0 ? void 0 : hot.dispose) === null || _b === void 0 ? void 0 : _b.call(hot, data => {
+-    data.reactMeta = reactMeta;
+-});
+-// React 由应用注入，页面和 useRouter 共享同一个上下文。
+-function getRouterContext() {
+-    reactMeta.RouterContext || (reactMeta.RouterContext = reactMeta.R.createContext(null));
+-    return reactMeta.RouterContext;
+-}
+ 
+ const HOOKS_APP_ID = 'taro-app';
+ function isClassComponent(R, component) {
+@@ -163,12 +147,8 @@ const useTitleClick = createTaroHook('onTitleClick');
+ /** Router */
+ const useReady = createTaroHook('onReady');
+ const useRouter = (dynamic = false) => {
+-    if (dynamic) {
+-        return Current.router;
+-    }
+     const React = reactMeta.R;
+-    const router = React.useContext(getRouterContext());
+-    return React.useMemo(() => router !== null && router !== void 0 ? router : Current.router, []);
++    return dynamic ? Current.router : React.useMemo(() => Current.router, []);
+ };
+ const useTabItemTap = createTaroHook('onTabItemTap');
+ const useScope = () => undefined;
+@@ -251,7 +231,6 @@ function getReactComponentDOMRoots(instance) {
+ 
+ let h$1;
+ let ReactDOM$1;
+-let Fragment;
+ const pageKeyId = incrementId();
+ function setReconciler(ReactDOM) {
+     hooks.tap('getLifecycle', function (instance, lifecycle) {
+@@ -337,17 +316,7 @@ function connectReactPage(R, id) {
+     return (Page) => {
+         // eslint-disable-next-line dot-notation
+         const isReactComponent = isClassComponent(R, Page);
+-        let instance = null;
+-        // 热替换不会触发原生 onUnload，须在新页面注册生命周期前解绑旧实例。
+-        const inject = (node) => {
+-            if (node) {
+-                injectPageInstance(node, id);
+-            }
+-            else if (Page.__taroHotSubscribe && instance && getPageInstance(id) === instance) {
+-                removePageInstance(id);
+-            }
+-            instance = node;
+-        };
++        const inject = (node) => node && injectPageInstance(node, id);
+         const refs = isReactComponent ? { ref: inject } : {
+             forwardedRef: inject,
+             // 兼容 react-redux 7.20.1+
+@@ -356,7 +325,7 @@ function connectReactPage(R, id) {
+         if (reactMeta.PageContext === EMPTY_OBJ) {
+             reactMeta.PageContext = R.createContext('');
+         }
+-        class PageWrapper extends R.Component {
++        return class PageWrapper extends R.Component {
+             constructor() {
+                 super(...arguments);
+                 this.state = {
+@@ -371,48 +340,22 @@ function connectReactPage(R, id) {
+             // React 16 uncaught error 会导致整个应用 crash，
+             // 目前把错误缩小到页面
+             componentDidCatch(error, info) {
+-                var _a, _b;
+                 if (process.env.NODE_ENV !== 'production') {
+                     console.warn(error);
+                     console.error(info.componentStack);
+                 }
+-                // 错误边界已卸载热更新组件，由仍挂载的外层页面等待下一次更新。
+-                (_a = this.unsubscribeHotUpdate) === null || _a === void 0 ? void 0 : _a.call(this);
+-                this.unsubscribeHotUpdate = (_b = Page.__taroHotSubscribe) === null || _b === void 0 ? void 0 : _b.call(Page, () => {
+-                    var _a;
+-                    (_a = this.unsubscribeHotUpdate) === null || _a === void 0 ? void 0 : _a.call(this);
+-                    this.unsubscribeHotUpdate = undefined;
+-                    this.setState({ hasError: false });
+-                });
+-            }
+-            componentWillUnmount() {
+-                var _a;
+-                (_a = this.unsubscribeHotUpdate) === null || _a === void 0 ? void 0 : _a.call(this);
+             }
+             render() {
+                 const children = this.state.hasError
+                     ? []
+                     : h$1(reactMeta.PageContext.Provider, { value: id }, h$1(Page, Object.assign(Object.assign({}, this.props), refs)));
+-                if (Page.__taroHotSubscribe) {
+-                    return children;
+-                }
+                 if (process.env.TARO_PLATFORM === 'web') {
+                     return h$1('div', { id, className: 'taro_page' }, children);
+                 }
+                 else {
+-                    return h$1('root', { id }, children);
++                    return h$1(ReactDOM$1.getPageRootType(id), { id }, children);
+                 }
+             }
+-        }
+-        if (!Page.__taroHotSubscribe) {
+-            return PageWrapper;
+-        }
+-        // 错误边界会重建整个子树，热更新时将绑定原生页面的根节点保留在边界外。
+-        return class HotPageRoot extends R.Component {
+-            // 只让页面内容随错误恢复重新挂载。
+-            render() {
+-                return h$1('root', { id }, h$1(PageWrapper, this.props));
+-            }
+         };
+     };
+ }
+@@ -426,12 +369,11 @@ function connectReactPage(R, id) {
+  */
+ function createReactApp(App, react, dom, config) {
+     if (process.env.NODE_ENV !== 'production') {
+-        ensure(!!dom, '构建 React/Preact 项目请把 process.env.FRAMEWORK 设置为 \'react\'/\'preact\' ');
++        ensure(!!dom, 'createReactApp 需要 React 渲染器');
+     }
+     reactMeta.R = react;
+     h$1 = react.createElement;
+     ReactDOM$1 = dom;
+-    Fragment = react.Fragment;
+     const appInstanceRef = react.createRef();
+     const isReactComponent = isClassComponent(react, App);
+     let appWrapper;
+@@ -450,12 +392,16 @@ function createReactApp(App, react, dom, config) {
+         // appWrapper ? cb() : appWrapperPromise.then(() => cb())
+     }
+     function renderReactRoot() {
+-        var _a, _b;
+         const appId = (config === null || config === void 0 ? void 0 : config.appId) || 'app';
+         let container = document.getElementById(appId);
+         if (container == null) {
+             const appContainer = document.getElementById(CONTAINER);
+-            container = document.createElement(appId);
++            /*
++             * A custom appId cannot reuse the document's pre-created #app root. Create the same TaroRootElement class and
++             * preserve the configured id, so custom-id lookup follows upstream behavior while scheduling keeps one root
++             * contract. The container itself is not serialized; only its children become Page.data.app records.
++             */
++            container = document.createElement('root');
+             container.id = appId;
+             appContainer === null || appContainer === void 0 ? void 0 : appContainer.appendChild(container);
+         }
+@@ -463,14 +409,9 @@ function createReactApp(App, react, dom, config) {
+         if (sharedRuntimePkgId) {
+             exposeSharedAppChildren(container);
+         }
+-        if ((react.version || '').startsWith('18')) {
+-            const root = ReactDOM$1.createRoot(container);
+-            (_a = root.render) === null || _a === void 0 ? void 0 : _a.call(root, h$1(AppWrapper));
+-        }
+-        else {
+-            // eslint-disable-next-line react/no-deprecated
+-            (_b = ReactDOM$1.render) === null || _b === void 0 ? void 0 : _b.call(ReactDOM$1, h$1(AppWrapper), container);
+-        }
++        // VPT requires React 19: both the Mini renderer and react-dom/client provide concurrent roots.
++        const root = ReactDOM$1.createRoot(container);
++        root.render(h$1(AppWrapper));
+     }
+     class AppWrapper extends react.Component {
+         constructor(props) {
+@@ -482,10 +423,14 @@ function createReactApp(App, react, dom, config) {
+             appWrapperResolver(this);
+         }
+         mount(pageComponent, id, cb) {
+-            const pageWrapper = connectReactPage(react, id)(pageComponent);
+-            const key = id + pageKeyId();
+-            const page = () => h$1(pageWrapper, { key, tid: id });
+-            this.pages.push(page);
++            // Prerender and onLoad share an identity, even when both mounts arrive before the queued Page renders.
++            if (!this.pages.some(page => page.tid === id) && !this.elements.some(element => element.props.tid === id)) {
++                const pageWrapper = connectReactPage(react, id)(pageComponent);
++                const key = id + pageKeyId();
++                const page = () => h$1(pageWrapper, { key, tid: id });
++                page.tid = id;
++                this.pages.push(page);
++            }
+             this.forceUpdate((...args) => {
+                 perf.stop(PAGE_INIT);
+                 return cb(...args);
+@@ -511,7 +456,18 @@ function createReactApp(App, react, dom, config) {
+             if (isReactComponent) {
+                 props = { ref: appInstanceRef };
+             }
+-            return h$1(App, props, process.env.TARO_PLATFORM === 'web' ? h$1(Fragment !== null && Fragment !== void 0 ? Fragment : 'div', null, elements.slice()) : elements.slice());
++            const pageElements = elements.slice();
++            /*
++             * Keep Page elements as ordinary App children so Context, effects, refs, state, and HMR retain one React tree.
++             * Web gives the Page stack its own taro_router host: upstream routing CSS addresses direct Page children and uses
++             * their sibling order to hide retained Pages, so unrelated App siblings must not participate in that ordering.
++             * WX instead uses a private host at the exact {children} position. The runtime patch makes that host opaque to App
++             * serialization, while generated Page WXML consumes its slot from the separate Page data root.
++             */
++            const children = process.env.TARO_PLATFORM === 'web'
++                ? h$1('div', { className: 'taro_router' }, pageElements)
++                : h$1('vpt_page_outlet', null, pageElements);
++            return h$1(App, props, children);
+         }
+     }
+     if (process.env.TARO_PLATFORM !== 'web') {
+@@ -787,8 +743,7 @@ function initNativeComponentEntry(params) {
+     setReconciler(ReactDOM);
+     let app;
+     if (isNativeShared && pkgId && globalKey) {
+-        // 共享运行时:按 pkgId 独立 container,避免多 native-comp 业务包共享 #app 后 ReactDOM.render
+-        // 相互覆盖(与 pages config.appId=pkgId 同源问题)。container id 命名规则:app_<pkgId>。
++        // Each shared native package owns its React root and container.
+         const containerId = `app_${pkgId}`;
+         app = document.getElementById(containerId);
+         if (!app) {
+@@ -813,8 +768,10 @@ function initNativeComponentEntry(params) {
+     if (isNativeShared && pkgId && globalKey) {
+         exposeSharedAppChildren(app);
+     }
+-    // eslint-disable-next-line react/no-deprecated
+-    ReactDOM.render(h(Entry, {}), app);
++    // Native created/attached callbacks require Entry.componentDidMount to install the App before setup returns.
++    ReactDOM.flushSync(() => {
++        ReactDOM.createRoot(app).render(h(Entry, {}));
++    });
+ }
+ function createNativePageConfig(Component, pageName, data, react, reactDOM, pageConfig) {
+     reactMeta.R = react;
+@@ -844,7 +801,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
+     }
+     const pageObj = {
+         options: pageConfig,
+-        [ONLOAD](options = {}, cb) {
++        [ONLOAD](options) {
+             hasLoaded = new Promise(resolve => { loadResolver = resolve; });
+             Current.page = this;
+             this.config = pageConfig || {};
+@@ -865,7 +822,7 @@ function createNativePageConfig(Component, pageName, data, react, reactDOM, page
+                 safeExecute($taroPath, ONLOAD, this.$taroParams);
+                 loadResolver();
+                 pageElement.ctx = this;
+-                pageElement.performUpdate(true, cb);
++                pageElement.performUpdate(true);
+             };
+             const mount = () => {
+                 if (!Current.app) {
+@@ -1136,7 +1093,7 @@ function createNativeComponentConfig(Component, react, reactDOM, componentConfig
+             }
+             else if (isNativeShared && pkgId && globalKey) {
+                 // 时序兜底:host 页面在异步核(shared-async)加载完成前渲染 native-comp 时,
+-                // Entry 的 ReactDOM.render 打到 app-shim 占位 Proxy → noop → componentDidMount 不 fire →
++                // Entry 挂载前，app-shim 的占位 Proxy 尚未触发 componentDidMount，
+                 // __nativeComponentApps[pkgId] 仍空 → resolveApp 返回 undefined。此处不崩,把 mount 请求
+                 // 连同 compId 排队到 shared.__nativeCompQueue;异步核 activate 完成后 flush(见 async-provider.js)。
+                 const g = globalThis;
+@@ -1307,202 +1264,11 @@ function setCurrent(compId) {
+     }
+ }
+ 
+-// 只在同步分发生命周期时切换页面，避免后台页覆盖前台页的全局上下文。
+-function runWithPage(context, run) {
+-    const { page, router } = Current;
+-    try {
+-        Current.page = context.page;
+-        Current.router = context.router;
+-        run();
+-    }
+-    finally {
+-        Current.page = page;
+-        Current.router = router;
+-    }
+-}
+-// 热替换时逐个清理旧订阅，避免一个卸载回调抛错中断后续清理或卸载新组件。
+-function unloadHotPage(tid) {
+-    const instance = getPageInstance(tid);
+-    if (!instance) {
+-        return;
+-    }
+-    const handlers = hooks.call('getLifecycle', instance, 'onUnload');
+-    if (!handlers) {
+-        return;
+-    }
+-    for (const handler of ensureIsArray(handlers)) {
+-        try {
+-            handler.call(instance);
+-        }
+-        catch (error) {
+-            console.error(error);
+-        }
+-    }
+-}
+-// 每次注册都使用独立的配置，避免 mixins 累积，并按当前页面声明更新分享入口。
+-function getPageOptions(options, component, config) {
+-    var _a;
+-    const result = Object.assign({}, options);
+-    for (const name of ['ShareAppMessage', 'ShareTimeline']) {
+-        const hook = `on${name}`;
+-        const flag = `enable${name}`;
+-        if (!component[hook] && !((_a = component.prototype) === null || _a === void 0 ? void 0 : _a[hook]) && !component[flag] && !config[flag]) {
+-            delete result[hook];
+-        }
+-    }
+-    return result;
+-}
+-// 支付宝保留原生页面和生命周期闭包。重新注册时，只替换已挂载的 React 页面组件。
+-function createHotPageConfig(component, path, data, config, runtime) {
+-    // 共享模块重新执行后，已挂载页面的订阅仍由同一个 Webpack 运行时持有。
+-    const key = Symbol.for('taro.react.alipay.hotPages');
+-    const hotPages = runtime[key] || (runtime[key] = new Map());
+-    const page = hotPages.get(path);
+-    if (page) {
+-        page.update(component, config);
+-        return getPageOptions(page.options, component, config);
+-    }
+-    const listeners = new Set();
+-    const subscribe = (notify) => {
+-        listeners.add(notify);
+-        return () => listeners.delete(notify);
+-    };
+-    const contexts = new Map();
+-    let version = 0;
+-    const getSnapshot = () => version;
+-    // 随页面组件一起替换，确保父组件先执行清理，再解绑子组件的 Hook 和类实例。
+-    function PageContent(_a) {
+-        var _b;
+-        var { PageComponent } = _a, props = __rest(_a, ["PageComponent"]);
+-        const { R } = reactMeta;
+-        const { tid } = props;
+-        const context = tid ? contexts.get(tid) : undefined;
+-        const loaded = R.useRef(false);
+-        const removing = R.useRef(false);
+-        // React 18 StrictMode 会重放 layout effect，只有真实卸载才清理 insertion effect。
+-        R.useInsertionEffect(() => {
+-            removing.current = false;
+-            return () => { removing.current = true; };
+-        }, []);
+-        // 在重放前注册清理，覆盖生命周期抛错和后续渲染失败。原生退出时上下文已移除。
+-        R.useLayoutEffect(() => () => {
+-            if (!tid || !removing.current) {
+-                return;
+-            }
+-            const previous = contexts.get(tid);
+-            if (previous) {
+-                runWithPage(previous, () => unloadHotPage(tid));
+-            }
+-        }, []);
+-        // 首次挂载由原生 onLoad 分发，热替换时子组件已经注册好新的生命周期。
+-        R.useLayoutEffect(() => {
+-            if (!tid || !context || loaded.current) {
+-                return;
+-            }
+-            loaded.current = true;
+-            const visible = Current.page === context.page && context.showOptions !== undefined;
+-            runWithPage(context, () => {
+-                safeExecute(tid, ON_LOAD, context.page.$taroParams);
+-                if (visible) {
+-                    safeExecute(tid, ON_SHOW, context.showOptions);
+-                }
+-            });
+-        }, []);
+-        const refs = isClassComponent(R, PageComponent) ? { ref: props.forwardedRef } : {};
+-        return R.createElement(getRouterContext().Provider, { value: (_b = context === null || context === void 0 ? void 0 : context.router) !== null && _b !== void 0 ? _b : Current.router }, R.createElement(PageComponent, Object.assign(Object.assign({}, props), refs)));
+-    }
+-    function HotPage(props) {
+-        const { R } = reactMeta;
+-        const key = R.useSyncExternalStore(subscribe, getSnapshot);
+-        return R.createElement(PageContent, Object.assign(Object.assign({}, props), { key, PageComponent: component }));
+-    }
+-    HotPage.__taroHotSubscribe = subscribe;
+-    // 预留两个原生回调，允许热更新后再开启分享。
+-    HotPage.enableShareAppMessage = true;
+-    HotPage.enableShareTimeline = true;
+-    const options = createPageConfig(HotPage, path, data, () => config, contexts);
+-    hotPages.set(path, {
+-        options,
+-        update(next, nextConfig) {
+-            config = nextConfig;
+-            if (component !== next) {
+-                component = next;
+-                version++;
+-            }
+-            // 本轮重试失败时新注册的订阅应等到下一次更新。
+-            Array.from(listeners).forEach(notify => notify());
+-        }
+-    });
+-    return getPageOptions(options, component, config);
+-}
+-
+ hooks.tap('initNativeApi', function (taro) {
+     for (const hook in taroHooks) {
+         taro[hook] = taroHooks[hook];
+     }
+ });
+-if (process.env.FRAMEWORK === 'preact' && process.env.TARO_PLATFORM === 'mini') {
+-    const options = require('preact').options;
+-    const oldVNodeHook = options.vnode;
+-    const oldDiffedHook = options.diffed;
+-    options.vnode = vnode => {
+-        const { type, props } = vnode;
+-        let normalizedProps = props;
+-        // only normalize props on Element nodes
+-        if (typeof type === 'string') {
+-            normalizedProps = {};
+-            for (let i in props) {
+-                const value = props[i];
+-                if (/^on/.test(i)) {
+-                    i = i.toLowerCase();
+-                }
+-                if (type === 'map' && i === 'onregionchange') {
+-                    // map 组件的 regionchange 事件非常特殊，详情：https://github.com/NervJS/taro/issues/5766
+-                    normalizedProps.onbegin = value;
+-                    normalizedProps.onend = value;
+-                    continue;
+-                }
+-                normalizedProps[i] = value;
+-            }
+-            vnode.props = normalizedProps;
+-        }
+-        if (oldVNodeHook)
+-            oldVNodeHook(vnode);
+-    };
+-    options.diffed = function (newVNode) {
+-        var _a;
+-        const domProp = Object.keys(newVNode).find(k => { var _a; return ((_a = newVNode[k]) === null || _a === void 0 ? void 0 : _a.setAttribute); });
+-        const dom = domProp ? newVNode[domProp] : null;
+-        const newVNodeProps = newVNode.props;
+-        if (dom) { /** ElementNode */
+-            for (const propName in newVNodeProps) {
+-                const propValue = newVNodeProps[propName];
+-                if (propValue === false && ((_a = dom.props) === null || _a === void 0 ? void 0 : _a[propName]) === undefined) {
+-                    // 值为 false 的属性在 Preact 的 diff 中被 removeAttribute 了，这里手动 setAttribute
+-                    // fix https://github.com/NervJS/taro/issues/11197
+-                    dom.setAttribute(propName, propValue);
+-                }
+-            }
+-        }
+-        if (oldDiffedHook)
+-            oldDiffedHook(newVNode);
+-    };
+-    hooks.tap('modifyMpEvent', e => {
+-        const type = e.type;
+-        if (type === 'tap') {
+-            e.type = 'click';
+-        }
+-        else if (type === 'focus') {
+-            // 兼容 preact/compat/src/render.js options.vnode 的处理逻辑
+-            e.type = 'focusin';
+-        }
+-        else if (type === 'blur') {
+-            e.type = 'focusout';
+-        }
+-    });
+-    // hooks.modifyDispatchEventImpls?.push(e => {
+-    // })
+-}
+ 
+-export { connectReactPage, createH5NativeComponentConfig, createHotPageConfig, createNativeComponentConfig, createNativePageConfig, createReactApp, setReconciler, useAddToFavorites, useDidHide, useDidShow, useError, useKeyboardHeight, useLaunch, useLoad, useOptionMenuClick, usePageNotFound, usePageScroll, usePullDownRefresh, usePullIntercept, useReachBottom, useReady, useResize, useRouter, useSaveExitState, useScope, useShareAppMessage, useShareTimeline, useTabItemTap, useTitleClick, useUnhandledRejection, useUnload };
++export { connectReactPage, createH5NativeComponentConfig, createNativeComponentConfig, createNativePageConfig, createReactApp, setReconciler, useAddToFavorites, useDidHide, useDidShow, useError, useKeyboardHeight, useLaunch, useLoad, useOptionMenuClick, usePageNotFound, usePageScroll, usePullDownRefresh, usePullIntercept, useReachBottom, useReady, useResize, useRouter, useSaveExitState, useScope, useShareAppMessage, useShareTimeline, useTabItemTap, useTitleClick, useUnhandledRejection, useUnload };
+ //# sourceMappingURL=runtime.js.map

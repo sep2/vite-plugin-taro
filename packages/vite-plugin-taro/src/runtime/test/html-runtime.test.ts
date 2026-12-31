@@ -28,6 +28,7 @@ for (const target of ['wx', 'zfb'] as const) {
             'build'
         )
         const entry = path.join(path.dirname(fileURLToPath(import.meta.url)), 'html-runtime-fixture.js')
+        const consumer = 'test:html-consumer'
         const platform = target === 'wx' ? 'weapp' : 'alipay'
         const targetRuntime = resolveTaroRuntime(`plugin-platform-${platform}/runtime`)
         const result = await build({
@@ -36,8 +37,8 @@ for (const target of ['wx', 'zfb'] as const) {
                 {
                     name: 'test:html-runtime',
                     resolveId(id) {
-                        if (id === entry) {
-                            return entry
+                        if (id === entry || id === consumer) {
+                            return id
                         }
                         if (id === '@tarojs/runtime') {
                             return miniTaroRuntimeId
@@ -45,7 +46,11 @@ for (const target of ['wx', 'zfb'] as const) {
                     },
                     load(id) {
                         if (id === entry) {
-                            return `import ${JSON.stringify(targetRuntime)}\n${fixture}`
+                            // Match VPT startup: register platform tags before the consumer's injected DOM imports.
+                            return `import ${JSON.stringify(targetRuntime)}\nimport '${consumer}'`
+                        }
+                        if (id === consumer) {
+                            return fixture
                         }
                     }
                 }
@@ -116,7 +121,16 @@ test('injected globals resolve outside the plugin dependency tree', async () => 
 const fixture = `
 import 'vite-plugin-taro-runtime/plugin-html/runtime'
 import { internalComponents, getComponentsAlias as createComponentsAlias } from '@tarojs/shared'
-import { document as runtimeDocument, window as runtimeWindow, TaroElement, SVGElement as RuntimeSVGElement, hooks, getComponentsAlias } from 'vite-plugin-taro-runtime/runtime/mini'
+import {
+    document as runtimeDocument,
+    window as runtimeWindow,
+    requestAnimationFrame as runtimeRaf,
+    cancelAnimationFrame as runtimeCaf,
+    TaroElement,
+    SVGElement as RuntimeSVGElement,
+    hooks,
+    getComponentsAlias
+} from 'vite-plugin-taro-runtime/runtime/mini'
 
 function check(condition, message) {
     if (!condition) throw new Error(message)
@@ -133,7 +147,7 @@ const expectedAliases = createComponentsAlias(internalComponents)
 check(JSON.stringify(getComponentsAlias()) === JSON.stringify(expectedAliases), 'cached aliases must include target components')
 check(Element === TaroElement, 'Element constructor binding')
 check(SVGElement === RuntimeSVGElement, 'SVGElement constructor binding')
-check(typeof requestAnimationFrame === 'function', 'animation frame binding')
+check(requestAnimationFrame === runtimeRaf && cancelAnimationFrame === runtimeCaf, 'injected frames share the Taro scheduler')
 check(typeof runtimeWindow.getComputedStyle === 'function', 'explicit Taro window computed style API')
 check(typeof URL === 'undefined' && typeof URLSearchParams === 'undefined', 'URL APIs must be native or explicitly polyfilled')
 const node = document.createElement('div')
@@ -147,6 +161,19 @@ node.innerHTML = '<p>Hello</p>'
 check(node.firstChild.h5tagName === 'p' && node.firstChild.textContent === 'Hello', 'innerHTML gate')
 node.insertAdjacentHTML('beforeend', '<span>World</span>')
 check(node.lastChild.h5tagName === 'span' && node.lastChild.textContent === 'World', 'adjacent HTML gate')
+if (process.env.TARO_ENV === 'weapp') {
+    // Attach each tree before binding its page so the same parsed HTML reaches both renderers.
+    const webview = document.createElement('root')
+    const skyline = document.createElement('root')
+    const span = node.lastChild
+    webview.appendChild(span)
+    webview.ctx = { renderer: 'webview' }
+    const copy = span.cloneNode(true)
+    skyline.appendChild(copy)
+    skyline.ctx = { renderer: 'skyline' }
+    check(span.nodeName === 'text' && span.tagName === 'TEXT', 'WebView span uses text')
+    check(copy.nodeName === 'span' && copy.tagName === 'SPAN', 'cloned span uses its Skyline page')
+}
 check(typeof node.getBoundingClientRect === 'function', 'size API gate')
 const template = document.createElement('template')
 template.innerHTML = '<b>Template</b>'

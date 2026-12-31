@@ -116,7 +116,7 @@ index 2bd6a91145ee0aae2c58838b36cfb9c6572c6f3e..68454f0ba5b0e8ee3d2231ea2b04c108
          recordMutation(record);
      }
 diff --git a/dist/dom-external/node.js b/dist/dom-external/node.js
-index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872ea5540c64 100644
+index 0166ab8b038f67549e9c0c776fbf2568aeb26fa3..d2f04ac80cee06332a748e3a86275e46ff60f82b 100644
 --- a/dist/dom-external/node.js
 +++ b/dist/dom-external/node.js
 @@ -1,7 +1,15 @@
@@ -125,7 +125,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872e
 +import { TaroElement } from '../dom/element.js';
 +import { TaroNode } from '../dom/node.js';
 +import { Style } from '../dom/style.js';
- import { parser } from './inner-html/parser.js';
+ import { parser, copyHtmlSpanNames } from './inner-html/parser.js';
  
 +// Capture the template defaults before hosts replace presentation delegates during startup.
 +// Clone construction needs host initialization, not incremental template payloads, even for roots.
@@ -136,7 +136,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872e
  /**
   * An implementation of `Element.insertAdjacentHTML()`
   * to support Vue 3 with a version of or greater than `vue@3.1.2`
-@@ -30,38 +38,62 @@ function insertAdjacentHTML(position, html) {
+@@ -30,39 +38,63 @@ function insertAdjacentHTML(position, html) {
          }
      }
  }
@@ -146,6 +146,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872e
 -    let newNode;
 -    if (this.nodeType === 1 /* NodeType.ELEMENT_NODE */) {
 -        newNode = document.createElement(this.nodeName);
+-        copyHtmlSpanNames(this, newNode);
 +    if (this.nodeType === 3 /* NodeType.TEXT_NODE */) {
 +        // Creation supplies both the logical and native initial value in one operation.
 +        return document.createTextNode(this._value);
@@ -153,6 +154,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872e
 -    else if (this.nodeType === 3 /* NodeType.TEXT_NODE */) {
 -        newNode = document.createTextNode('');
 +    const newNode = document.createElement(this.nodeName);
++    copyHtmlSpanNames(this, newNode);
 +    /*
 +     * A clone owns fresh identity and handler state. Copy attributes directly rather than invoking
 +     * public setters: cloning must retain the source's ID lookup and produce no mutation records.
@@ -224,7 +226,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..46d07fd874e76538b58ad4c801ab872e
      return newNode;
  }
 diff --git a/dist/dom/element.d.ts b/dist/dom/element.d.ts
-index 354bfc00bc34df0c4248acb6aafe2b4b679130be..32ed88b20ef65f5c8a8519ef76c37792fed8ca0d 100644
+index f2845dae1a762673b1ded1979637991f1d2e0280..bbcb1dac7050a7c3e6f81fbc3adfd9eb101fda21 100644
 --- a/dist/dom/element.d.ts
 +++ b/dist/dom/element.d.ts
 @@ -9,11 +9,13 @@ declare class TaroElement extends TaroNode {
@@ -278,7 +280,7 @@ index 354bfc00bc34df0c4248acb6aafe2b4b679130be..32ed88b20ef65f5c8a8519ef76c37792
  }
  
 diff --git a/dist/dom/element.js b/dist/dom/element.js
-index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050e81e7fb8 100644
+index ff947c6da0d9b115fb098bd67c8d57d551b2b896..b4da312cdcf1a35cfc33679af3a88498ea2c3dfd 100644
 --- a/dist/dom/element.js
 +++ b/dist/dom/element.js
 @@ -15,7 +15,6 @@ class TaroElement extends TaroNode {
@@ -321,7 +323,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          const attrs = propKeys.map(key => ({ name: key, value: props[key] }));
          return attrs.concat(style ? { name: STYLE, value: style } : []);
      }
-@@ -90,10 +96,14 @@ class TaroElement extends TaroNode {
+@@ -96,10 +102,14 @@ class TaroElement extends TaroNode {
      blur() {
          this.setAttribute(FOCUS, false);
      }
@@ -338,7 +340,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
              MutationObserver.record({
                  target: this,
                  type: "attributes" /* MutationRecordType.ATTRIBUTES */,
-@@ -126,6 +136,18 @@ class TaroElement extends TaroNode {
+@@ -132,6 +142,18 @@ class TaroElement extends TaroNode {
                  }
                  break;
          }
@@ -357,7 +359,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          // Serialization
          if (!this._root)
              return;
-@@ -167,13 +189,15 @@ class TaroElement extends TaroNode {
+@@ -173,13 +195,15 @@ class TaroElement extends TaroNode {
          }
      }
      removeAttribute(qualifiedName) {
@@ -380,7 +382,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          if (qualifiedName === STYLE) {
              this.style.cssText = '';
          }
-@@ -190,6 +214,16 @@ class TaroElement extends TaroNode {
+@@ -196,6 +220,16 @@ class TaroElement extends TaroNode {
                  removeDatasetAttribute(this, qualifiedName);
              }
          }
@@ -397,7 +399,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          // Serialization
          if (!this._root)
              return;
-@@ -230,7 +264,7 @@ class TaroElement extends TaroNode {
+@@ -236,7 +270,7 @@ class TaroElement extends TaroNode {
          }
      }
      getAttribute(qualifiedName) {
@@ -406,7 +408,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          return attr !== null && attr !== void 0 ? attr : '';
      }
      getElementsByTagName(tagName) {
-@@ -247,7 +281,7 @@ class TaroElement extends TaroNode {
+@@ -253,7 +287,7 @@ class TaroElement extends TaroNode {
      }
      dispatchEvent(event) {
          const cancelable = event.cancelable;
@@ -415,7 +417,7 @@ index e1f059f49f8ee144e36e807dac71e36ac7165f71..b6dbc5735c6d475b51f3f8004937f050
          if (!isArray(listeners)) {
              return false;
          }
-@@ -284,32 +318,35 @@ class TaroElement extends TaroNode {
+@@ -290,32 +324,35 @@ class TaroElement extends TaroNode {
          return listeners != null;
      }
      addEventListener(type, handler, options) {
@@ -607,7 +609,7 @@ index d06902c2239335adb5df57cc27b84ab3d9eb938b..c2388f7cee376a5573c1b5cc1201b0f4
  
  export { TaroEvent, createEvent, eventHandler, eventHandlerTTDom };
 diff --git a/dist/dom/event.js b/dist/dom/event.js
-index 876296f74a9cae7ec27db843346eb6fa2f26beb8..8234012abe9d24202a34a960b5a70a9ab0d7eef2 100644
+index b4afddd2217d640c67f0ffb3172c21d84e9c91bb..13eb5e9257f96eef50e536485ab5d398e67cc713 100644
 --- a/dist/dom/event.js
 +++ b/dist/dom/event.js
 @@ -28,14 +28,19 @@ class TaroEvent {
@@ -705,10 +707,12 @@ index 6665d2b1b81c451e1706cc06026daf3ff20f275e..630d5404c44b286649144784fc9739cf
 -export { bumpNearestCtxEpochForRoot, getNearestCtx, isNearestCtxEnv };
 +export { bumpNearestCtxEpochForRoot, getCachedNearestCtx, getNearestCtx, invalidateNearestCtx, isNearestCtxEnv };
 diff --git a/dist/dom/nearest-ctx.js b/dist/dom/nearest-ctx.js
-index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e792b861f1 100644
+index 3a9e53c06eb6d7a8cdf7ce8a726229eead30eee5..e53701a25595ec461a02ea562c2d4d94e3585335 100644
 --- a/dist/dom/nearest-ctx.js
 +++ b/dist/dom/nearest-ctx.js
-@@ -1,8 +1,12 @@
+@@ -1,10 +1,14 @@
+ // Tokens identify roots without keeping a moved node's previous root alive.
+ const nearestCtxRootTokens = new WeakMap();
 +// Template context reads reuse values until a root epoch change invalidates them.
  const nearestCtxCache = new WeakMap();
  function isNearestCtxEnv() {
@@ -721,7 +725,7 @@ index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e7
      if (!isNearestCtxEnv()) {
          return undefined;
      }
-@@ -36,6 +40,11 @@ function resolveNearestCtxValue(node, root) {
+@@ -43,6 +47,11 @@ function resolveNearestCtxValue(node, root) {
      }
      return (_a = root.ctx) !== null && _a !== void 0 ? _a : null;
  }
@@ -733,7 +737,7 @@ index 5a41497ad145c952b5e321778b3d2a1f67ad8999..07aef99cedaf8b29e3dee52f27d6e9e7
  function bumpNearestCtxEpochForRoot(root) {
      if (!isNearestCtxEnv() || root == null) {
          return;
-@@ -45,5 +54,5 @@ function bumpNearestCtxEpochForRoot(root) {
+@@ -52,5 +61,5 @@ function bumpNearestCtxEpochForRoot(root) {
      }
  }
  
@@ -785,11 +789,11 @@ index c8d91a90541ff698097c4843a3ab13d72de19344..39f92790188866dcdef098f63b3fca49
      hasChildNodes(): boolean;
      enqueueUpdate(payload: UpdatePayload): void;
 diff --git a/dist/dom/node.js b/dist/dom/node.js
-index f60d30cf6e7fbbf921747f8e3d33992bfe9326eb..587d2165955698899f1db0a70c96261e61331d9d 100644
+index 437e349e58d2ac27a393eda7467fb191b89147dc..cb0aba8701e1f8daa92864835ba2207571176c93 100644
 --- a/dist/dom/node.js
 +++ b/dist/dom/node.js
 @@ -6,7 +6,7 @@ import { hydrate } from '../hydrate.js';
- import { incrementId, isComment, extend } from '../utils/index.js';
+ import { isComment, extend, incrementId } from '../utils/index.js';
  import { eventSource } from './event-source.js';
  import { TaroEventTarget } from './event-target.js';
 -import { getNearestCtx, bumpNearestCtxEpochForRoot } from './nearest-ctx.js';
@@ -1092,10 +1096,10 @@ index f60d30cf6e7fbbf921747f8e3d33992bfe9326eb..587d2165955698899f1db0a70c96261e
      remove(options) {
          var _a;
 diff --git a/dist/dom/root.js b/dist/dom/root.js
-index 2680d190c19d33a92db1883d674ad6b26b2ffef4..54c120354667930200186ea2f8957747f510a97f 100644
+index a1993c0b59a401cf88123f3a32433aeb49946fc6..21a8b42a0d1bf6c84affcb88d3e48c2ba2ed2ee2 100644
 --- a/dist/dom/root.js
 +++ b/dist/dom/root.js
-@@ -75,8 +75,15 @@ class TaroRootElement extends TaroElement {
+@@ -79,8 +79,15 @@ class TaroRootElement extends TaroElement {
              const setDataMark = `${SET_DATA} 开始时间戳 ${Date.now()}`;
              perf.start(setDataMark);
              const data = Object.create(null);
@@ -1272,19 +1276,27 @@ index c61fb312438fc85a2d94852b699da663cc835254..aeac72d04619ad13bb23c3198aa7ecce
  
  export { TaroText };
 diff --git a/dist/dsl/common.d.ts b/dist/dsl/common.d.ts
-index 6d4fe8cd6474c57f5e5be14962ebcd9513e35dcf..e9652dff89780d17f3f89e410a687382a990dbdc 100644
+index 0184763b7617aa97543c6ff1e483c1533dd0ab12..20057602ec0d95e716e5c5a1624613853a3c7c88 100644
 --- a/dist/dsl/common.d.ts
 +++ b/dist/dsl/common.d.ts
-@@ -10,6 +10,7 @@ declare function getPath(id: string, options?: Record<string, unknown>): string;
+@@ -1,4 +1,4 @@
+-import { PageContext, PageInstance, Instance, PageProps } from './instance.js';
++import { PageInstance, Instance, PageProps } from './instance.js';
+ import { PageConfig } from '../interface/utils.js';
+ 
+ declare function injectPageInstance(inst: Instance<PageProps>, id: string): void;
+@@ -10,7 +10,8 @@ declare function getPath(id: string, options?: Record<string, unknown>): string;
  declare function getOnReadyEventKey(path: string): string;
  declare function getOnShowEventKey(path: string): string;
  declare function getOnHideEventKey(path: string): string;
+-declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig | (() => PageConfig), pageContexts?: Map<string, PageContext>): PageInstance;
 +/** Creates native lifecycles; onLoad reads the receiver's parameters and can delegate mounting with its load callback. */
- declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig): PageInstance;
++declare function createPageConfig(component: any, pageName?: string, data?: Record<string, unknown>, pageConfig?: PageConfig): PageInstance;
  declare function createComponentConfig(component: React.ComponentClass, componentName?: string, data?: Record<string, unknown>): any;
  declare function createRecursiveComponentConfig(componentName?: string, forceCustomWrapper?: boolean): any;
+ 
 diff --git a/dist/dsl/common.js b/dist/dsl/common.js
-index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968b0e8e7ad 100644
+index 72b0a91943359de0ee90155dfe54cf190061c614..a254fe7c0688c21497dd87555db3928daea8ee70 100644
 --- a/dist/dsl/common.js
 +++ b/dist/dsl/common.js
 @@ -2,9 +2,9 @@ import { hooks, ensure, isEnableTTDom, isUndefined, EMPTY_OBJ, EventChannel, get
@@ -1299,7 +1311,14 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
  import { eventCenter } from '../emitter/emitter.js';
  import env from '../env.js';
  import { perf } from '../perf.js';
-@@ -70,9 +70,8 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -66,15 +66,12 @@ function getOnShowEventKey(path) {
+ function getOnHideEventKey(path) {
+     return path + '.' + ON_HIDE;
+ }
+-function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+-    // 热更新可保留原生回调，在新页面加载时再读取当前配置。
+-    const getPageConfig = () => isFunction(pageConfig) ? pageConfig() : pageConfig;
++function createPageConfig(component, pageName, data, pageConfig) {
      // 小程序 Page 构造器是一个傲娇小公主，不能把复杂的对象挂载到参数上
      const id = pageName !== null && pageName !== void 0 ? pageName : `taro_page_${pageId()}`;
      const [ONLOAD, ONUNLOAD, ONREADY, ONSHOW, ONHIDE, LIFECYCLES, SIDE_EFFECT_LIFECYCLES,] = hooks.call('getMiniLifecycleImpl').page;
@@ -1311,9 +1330,11 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
      function setCurrentRouter(page) {
          const router = process.env.TARO_PLATFORM === 'web' ? page.$taroPath : page.route || page.__route__ || page.$taroPath;
          Current.router = {
-@@ -87,89 +86,40 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -88,94 +85,41 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+         if (!isUndefined(page.exitState)) {
              Current.router.exitState = page.exitState;
          }
+-        return Current.router;
      }
 -    let loadResolver;
 -    let hasLoaded;
@@ -1322,7 +1343,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
 -            hasLoaded = new Promise(resolve => { loadResolver = resolve; });
 -            perf.start(PAGE_INIT);
 -            Current.page = this;
--            this.config = pageConfig || {};
+-            this.config = getPageConfig() || {};
 -            // this.$taroPath 是页面唯一标识
 -            const uniqueOptions = Object.assign({}, options, { $taroTimestamp: Date.now() });
 -            const $taroPath = this.$taroPath = getPath(id, uniqueOptions);
@@ -1333,7 +1354,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
 -            if (this.$taroParams == null) {
 -                this.$taroParams = uniqueOptions;
 -            }
--            setCurrentRouter(this);
+-            const router = setCurrentRouter(this);
 -            // 鸿蒙ASCF小程序特殊处理，完成 _taroInstance 初始化绑定
 -            getCurrentInstance();
 -            // 初始化当前页面的上下文信息
@@ -1349,6 +1370,8 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
 -                        pageElement = env.document.getElementById($taroPath);
 -                    }
 -                    ensure(pageElement !== null, '没有找到页面实例。');
+-                    // 首次挂载完成后才允许热替换重放生命周期。同一路由的不同实例各自保存上下文。
+-                    pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.set($taroPath, { page: this, router });
 -                    safeExecute($taroPath, ON_LOAD, this.$taroParams);
 -                    loadResolver();
 -                    if (process.env.TARO_PLATFORM !== 'web') {
@@ -1391,6 +1414,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
              if (process.env.TARO_PLATFORM !== 'web') {
                  taroWindowProvider.trigger(CONTEXT_ACTIONS.DESTROY, $taroPath);
              }
+-            pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.delete($taroPath);
              // 触发onUnload生命周期
              safeExecute($taroPath, ONUNLOAD);
 -            unmounting = true;
@@ -1416,7 +1440,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
                  // 触发生命周期
                  safeExecute(this.$taroPath, ON_READY);
                  // 通过事件触发子组件的生命周期
-@@ -178,7 +128,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
+@@ -184,20 +128,15 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
              });
          },
          [ONSHOW](options = {}) {
@@ -1424,8 +1448,33 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
 +            hasLoaded.get(this).then(() => {
                  // 设置 Current 的 page 和 router
                  Current.page = this;
-                 setCurrentRouter(this);
-@@ -240,7 +190,7 @@ function createPageConfig(component, pageName, data, pageConfig) {
+-                const router = setCurrentRouter(this);
++                setCurrentRouter(this);
+                 // 恢复上下文信息
+                 if (process.env.TARO_PLATFORM !== 'web') {
+                     taroWindowProvider.trigger(CONTEXT_ACTIONS.RECOVER, this.$taroPath);
+                 }
+                 // 触发生命周期
+-                const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+-                if (context) {
+-                    context.router = router;
+-                    context.showOptions = options;
+-                }
+                 safeExecute(this.$taroPath, ON_SHOW, options);
+                 // 通过事件触发子组件的生命周期
+                 _raf(() => eventCenter.trigger(getOnShowEventKey(id)));
+@@ -214,10 +153,6 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+                 Current.router = null;
+             }
+             // 触发生命周期
+-            const context = pageContexts === null || pageContexts === void 0 ? void 0 : pageContexts.get(this.$taroPath);
+-            if (context) {
+-                context.showOptions = undefined;
+-            }
+             safeExecute(this.$taroPath, ON_HIDE);
+             // 通过事件触发子组件的生命周期
+             eventCenter.trigger(getOnHideEventKey(id));
+@@ -255,7 +190,7 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
                      return exec();
                  }
                  if (isDefer) {
@@ -1434,7 +1483,39 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
                  }
                  else {
                      return exec();
-@@ -339,7 +289,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
+@@ -265,11 +200,11 @@ function createPageConfig(component, pageName, data, pageConfig, pageContexts) {
+     });
+     // onShareAppMessage 和 onShareTimeline 一样，会影响小程序右上方按钮的选项，因此不能默认注册。
+     SIDE_EFFECT_LIFECYCLES.forEach(lifecycle => {
+-        var _a, _b;
++        var _a;
+         if (component[lifecycle] ||
+             ((_a = component.prototype) === null || _a === void 0 ? void 0 : _a[lifecycle]) ||
+             component[lifecycle.replace(/^on/, 'enable')] ||
+-            ((_b = getPageConfig()) === null || _b === void 0 ? void 0 : _b[lifecycle.replace(/^on/, 'enable')])) {
++            (pageConfig === null || pageConfig === void 0 ? void 0 : pageConfig[lifecycle.replace(/^on/, 'enable')])) {
+             config[lifecycle] = function (...args) {
+                 var _a;
+                 const target = (_a = args[0]) === null || _a === void 0 ? void 0 : _a.target;
+@@ -309,7 +244,7 @@ function createComponentConfig(component, componentName, data) {
+                 safeExecute(path, ON_LOAD);
+                 if (process.env.TARO_PLATFORM !== 'web') {
+                     componentElement.ctx = this;
+-                    bumpNearestCtxEpochForRoot(componentElement);
++                    invalidateNearestCtx(componentElement);
+                     if (process.env.TARO_ENV !== 'tt' || !isEnableTTDom()) {
+                         componentElement.performUpdate(true);
+                     }
+@@ -325,7 +260,7 @@ function createComponentConfig(component, componentName, data) {
+                 instances.delete(path);
+                 if (componentElement) {
+                     componentElement.ctx = null;
+-                    bumpNearestCtxEpochForRoot(componentElement);
++                    invalidateNearestCtx(componentElement);
+                 }
+             });
+         },
+@@ -360,7 +295,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
                      const el = env.document.getElementById(componentId);
                      if (el) {
                          el.ctx = this;
@@ -1443,7 +1524,7 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
                      }
                  }
              },
-@@ -356,7 +306,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
+@@ -377,7 +312,7 @@ function createRecursiveComponentConfig(componentName, forceCustomWrapper = fals
                      const el = env.document.getElementById(componentId);
                      if (el) {
                          el.ctx = null;
@@ -1453,10 +1534,10 @@ index 5829433a38c2b6b2a1304e1a5cd742a2694763e2..14f10f73c8a81435c61b63f619ddf968
                  }
              }
 diff --git a/dist/dsl/instance.d.ts b/dist/dsl/instance.d.ts
-index ad2d594ce3cdbe1324d74bd3a0e82c050a174c40..b1acbc9d64b9f0c5d38348a25841927fb174a67f 100644
+index 8465d0d6c43a63246605cd4908c8230fc8cad9c6..dfe30d70f8de0d80d1eee77bbe7619d17cf5c12b 100644
 --- a/dist/dsl/instance.d.ts
 +++ b/dist/dsl/instance.d.ts
-@@ -26,7 +26,8 @@ interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance
+@@ -33,7 +33,8 @@ interface ReactAppInstance<T = AppInstance> extends Component$1<T>, AppInstance
  interface PageLifeCycle extends Show {
      eh?(event: MpEvent): void;
      onAddToFavorites?(): void;
@@ -1466,7 +1547,7 @@ index ad2d594ce3cdbe1324d74bd3a0e82c050a174c40..b1acbc9d64b9f0c5d38348a25841927f
      onOptionMenuClick?(): void;
      onKeyboardHeight?(obj: {
          height: number;
-@@ -57,7 +58,7 @@ interface PageLifeCycle extends Show {
+@@ -64,7 +65,7 @@ interface PageLifeCycle extends Show {
  }
  interface PageInstance extends PageLifeCycle {
      /** 页面的初始数据 */
@@ -1476,7 +1557,7 @@ index ad2d594ce3cdbe1324d74bd3a0e82c050a174c40..b1acbc9d64b9f0c5d38348a25841927f
      path?: string;
      /** 页面的组件选项 */
 diff --git a/dist/hydrate.js b/dist/hydrate.js
-index e3bd1f13c55c70a7f1613a4b8335c0069b8e0ba1..84b92fd6678725213a0b77533135fcb1fde33597 100644
+index c145ef657e3fe1ffc99acaf1cb52c9fdf7330378..e6e4c65252d02d395855225b344bbfdd77613b22 100644
 --- a/dist/hydrate.js
 +++ b/dist/hydrate.js
 @@ -64,8 +64,16 @@ function hydrate(node) {
@@ -1499,7 +1580,7 @@ index e3bd1f13c55c70a7f1613a4b8335c0069b8e0ba1..84b92fd6678725213a0b77533135fcb1
          data["cl" /* Shortcuts.Class */] = node.className;
      }
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index b45065cb4aec45fbc6e84a5d878a3769c2d8ab1e..2f81ed357b3d6c351408f0cc762cb3c783df9073 100644
+index a80fdd9347a93ebc782618b2b2d40eecb5e0e449..fe11d5cd9fedded0d8bb64cc4181934624437d85 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -13,7 +13,7 @@ export { TaroDocument } from './dom/document.js';
@@ -1512,7 +1593,7 @@ index b45065cb4aec45fbc6e84a5d878a3769c2d8ab1e..2f81ed357b3d6c351408f0cc762cb3c7
  export { TaroRootElement } from './dom/root.js';
  export { ShadowRoot } from './dom/shadow-root.js';
 diff --git a/dist/index.js b/dist/index.js
-index 3c9fea98872dd80c9743ff1832e06c7e12000ade..f294a916ed321015db5c382368de9883d6f14244 100644
+index 1b0f90d43ad1f6406930ccaf903eb4d48c297471..401bdd363f6c4460f54866823d86ab28a84c7348 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -14,7 +14,7 @@ export { TaroDocument } from './dom/document.js';

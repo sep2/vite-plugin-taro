@@ -21,7 +21,7 @@ index 73bb19548c9737b74174a64a261ef08cdccb49b9..c2388f7cee376a5573c1b5cc1201b0f4
  declare function eventHandler(event: MpEvent, currentNode?: TaroElement): any;
  declare function eventHandlerTTDom(ele: any, listener: (event: MpEvent, element: any) => void, event: MpEvent): void;
 diff --git a/dist/dom/event.js b/dist/dom/event.js
-index b911e7dccf3b830ae5c3a4e231d65781c53d9dfd..8234012abe9d24202a34a960b5a70a9ab0d7eef2 100644
+index b1a0d4c6479134d1af221d361cc24a29699270d0..13eb5e9257f96eef50e536485ab5d398e67cc713 100644
 --- a/dist/dom/event.js
 +++ b/dist/dom/event.js
 @@ -28,14 +28,19 @@ class TaroEvent {

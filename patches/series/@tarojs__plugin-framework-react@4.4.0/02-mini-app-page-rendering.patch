@@ -1,8 +1,8 @@
 diff --git a/dist/runtime.js b/dist/runtime.js
-index 418b31bc1e01c6de1cdcd8770e004a2e6311ffe8..2dde5be36952382f13e58552944684c3aa783d70 100644
+index 95af7f74bee2ee429ecbb9735d2ca701b23daf58..8e641e16d032cfa1b0e8b6fdfe3b29fadb397087 100644
 --- a/dist/runtime.js
 +++ b/dist/runtime.js
-@@ -295,7 +295,12 @@ function createReactApp(App, react, dom, config) {
+@@ -454,7 +454,12 @@ function createReactApp(App, react, dom, config) {
          let container = document.getElementById(appId);
          if (container == null) {
              const appContainer = document.getElementById(CONTAINER);
@@ -16,7 +16,7 @@ index 418b31bc1e01c6de1cdcd8770e004a2e6311ffe8..2dde5be36952382f13e58552944684c3
              container.id = appId;
              appContainer === null || appContainer === void 0 ? void 0 : appContainer.appendChild(container);
          }
-@@ -338,7 +343,16 @@ function createReactApp(App, react, dom, config) {
+@@ -505,7 +510,16 @@ function createReactApp(App, react, dom, config) {
              if (isReactComponent) {
                  props = { ref: appInstanceRef };
              }

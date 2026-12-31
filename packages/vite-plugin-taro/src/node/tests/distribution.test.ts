@@ -17,7 +17,7 @@ const runtimePackageRoot = path.resolve(runtimePackageDistRoot, '..')
 const runtimePackageRequire = createRequire(runtimePackageEntry)
 const compilerSizeLimit = 2_250_000
 // Includes modular APIs, eager components, router, four Mini adapters, declarations, and source maps.
-const runtimePackageSizeLimit = 5_100_000
+const runtimePackageSizeLimit = 5_350_000
 const runtimeCjsFilePattern = /^index\.cjs\.(?:d\.ts|js(?:\.map)?)$/
 
 const platformJavaScriptFiles: ReadonlyArray<readonly [dependencyId: string, outputPath: string]> = [
@@ -279,6 +279,7 @@ test('builds exact size-bounded Taro runtime and platform artifacts into the run
     assert.equal(packageJson.types, undefined)
     assert.deepEqual(Object.keys(packageJson.exports), [
         './runtime/mini',
+        './runtime/raf',
         './runtime/tt-document',
         './runtime/h5',
         './api',
@@ -312,6 +313,11 @@ test('builds exact size-bounded Taro runtime and platform artifacts into the run
         './plugin-platform-h5/runtime/apis',
         './plugin-platform-h5/definition.json'
     ])
+    assert.deepEqual(packageJson.exports['./runtime/raf'], {
+        types: './dist/runtime/bom/raf.d.ts',
+        import: './dist/runtime/bom/raf.js',
+        default: './dist/runtime/bom/raf.js'
+    })
     assert.deepEqual(packageJson.exports['./runtime/tt-document'], {
         types: './types/tt-document.d.ts',
         import: './dist/runtime/bom/document.js',
@@ -392,6 +398,7 @@ test('builds exact size-bounded Taro runtime and platform artifacts into the run
     const runtimeOutputRoot = path.join(runtimePackageDistRoot, 'runtime')
     await assertRuntimeDistCopied(path.join(resolveAdapterDependencyRoot('@tarojs/runtime'), 'dist'), runtimeOutputRoot)
     assert.equal(runtimePackageEntry, path.join(runtimeOutputRoot, 'index.js'))
+    assert.equal(resolveTaroRuntime('runtime/raf'), path.join(runtimeOutputRoot, 'bom/raf.js'))
     assert.equal(resolveTaroRuntime('runtime/h5'), path.join(runtimeOutputRoot, 'runtime.esm.js'))
     const copiedRuntimeExports = [
         ['api', 'api/dist/index.js'],

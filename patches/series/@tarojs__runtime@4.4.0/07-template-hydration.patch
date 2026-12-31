@@ -11,7 +11,7 @@ index 41509d40e454e4385d2f9396e180a232bebfde7b..39f92790188866dcdef098f63b3fca49
       * 子列表整体更新通知，包括 textContent 完成逐项变更后的最终通知。
       * isClean=true 对应空列表，否则模板默认延迟序列化当前子节点；逻辑树已由调用方修改。
 diff --git a/dist/dom/node.js b/dist/dom/node.js
-index 3d6f6cddc83b352c5fc18028ea1a30f93a4ddeaa..587d2165955698899f1db0a70c96261e61331d9d 100644
+index 4dcff26aa161a128f9a502665672cab59391d339..cb0aba8701e1f8daa92864835ba2207571176c93 100644
 --- a/dist/dom/node.js
 +++ b/dist/dom/node.js
 @@ -15,7 +15,6 @@ class TaroNode extends TaroEventTarget {

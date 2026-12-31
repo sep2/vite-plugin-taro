@@ -1,0 +1,62 @@
+diff --git a/dist/runtime.js b/dist/runtime.js
+index 0af9d9b002b8ac62da0da776b8ab327a83f45b61..95af7f74bee2ee429ecbb9735d2ca701b23daf58 100644
+--- a/dist/runtime.js
++++ b/dist/runtime.js
+@@ -450,7 +450,6 @@ function createReactApp(App, react, dom, config) {
+         // appWrapper ? cb() : appWrapperPromise.then(() => cb())
+     }
+     function renderReactRoot() {
+-        var _a, _b;
+         const appId = (config === null || config === void 0 ? void 0 : config.appId) || 'app';
+         let container = document.getElementById(appId);
+         if (container == null) {
+@@ -463,14 +462,9 @@ function createReactApp(App, react, dom, config) {
+         if (sharedRuntimePkgId) {
+             exposeSharedAppChildren(container);
+         }
+-        if ((react.version || '').startsWith('18')) {
+-            const root = ReactDOM$1.createRoot(container);
+-            (_a = root.render) === null || _a === void 0 ? void 0 : _a.call(root, h$1(AppWrapper));
+-        }
+-        else {
+-            // eslint-disable-next-line react/no-deprecated
+-            (_b = ReactDOM$1.render) === null || _b === void 0 ? void 0 : _b.call(ReactDOM$1, h$1(AppWrapper), container);
+-        }
++        // VPT requires React 19: both the Mini renderer and react-dom/client provide concurrent roots.
++        const root = ReactDOM$1.createRoot(container);
++        root.render(h$1(AppWrapper));
+     }
+     class AppWrapper extends react.Component {
+         constructor(props) {
+@@ -787,8 +781,7 @@ function initNativeComponentEntry(params) {
+     setReconciler(ReactDOM);
+     let app;
+     if (isNativeShared && pkgId && globalKey) {
+-        // 共享运行时:按 pkgId 独立 container,避免多 native-comp 业务包共享 #app 后 ReactDOM.render
+-        // 相互覆盖(与 pages config.appId=pkgId 同源问题)。container id 命名规则:app_<pkgId>。
++        // Each shared native package owns its React root and container.
+         const containerId = `app_${pkgId}`;
+         app = document.getElementById(containerId);
+         if (!app) {
+@@ -813,8 +806,10 @@ function initNativeComponentEntry(params) {
+     if (isNativeShared && pkgId && globalKey) {
+         exposeSharedAppChildren(app);
+     }
+-    // eslint-disable-next-line react/no-deprecated
+-    ReactDOM.render(h(Entry, {}), app);
++    // Native created/attached callbacks require Entry.componentDidMount to install the App before setup returns.
++    ReactDOM.flushSync(() => {
++        ReactDOM.createRoot(app).render(h(Entry, {}));
++    });
+ }
+ function createNativePageConfig(Component, pageName, data, react, reactDOM, pageConfig) {
+     reactMeta.R = react;
+@@ -1136,7 +1131,7 @@ function createNativeComponentConfig(Component, react, reactDOM, componentConfig
+             }
+             else if (isNativeShared && pkgId && globalKey) {
+                 // 时序兜底:host 页面在异步核(shared-async)加载完成前渲染 native-comp 时,
+-                // Entry 的 ReactDOM.render 打到 app-shim 占位 Proxy → noop → componentDidMount 不 fire →
++                // Entry 挂载前，app-shim 的占位 Proxy 尚未触发 componentDidMount，
+                 // __nativeComponentApps[pkgId] 仍空 → resolveApp 返回 undefined。此处不崩,把 mount 请求
+                 // 连同 compId 排队到 shared.__nativeCompQueue;异步核 activate 完成后 flush(见 async-provider.js)。
+                 const g = globalThis;

@@ -1,8 +1,8 @@
 diff --git a/dist/dom-external/node.js b/dist/dom-external/node.js
-index 99b01db2d4594e27717f1c2a84e9e86fbd1c6656..46d07fd874e76538b58ad4c801ab872ea5540c64 100644
+index d4f78de06776576d4a32cd921110f1c91ba75841..d2f04ac80cee06332a748e3a86275e46ff60f82b 100644
 --- a/dist/dom-external/node.js
 +++ b/dist/dom-external/node.js
-@@ -63,16 +63,21 @@ function cloneNode(isDeep) {
+@@ -64,16 +64,21 @@ function cloneNode(isDeep) {
      }
      newNode.dataset = Object.assign({}, this.dataset);
      copyDatasetAttributeOrder(this, newNode);
@@ -34,7 +34,7 @@ index 99b01db2d4594e27717f1c2a84e9e86fbd1c6656..46d07fd874e76538b58ad4c801ab872e
      if (isDeep) {
          const notifyInsertion = newNode.delegateChildInsertion !== templateChildInsertion;
 diff --git a/dist/dom/element.d.ts b/dist/dom/element.d.ts
-index 06c95ed23c1b2c038f502b20ddb7470a94734da9..32ed88b20ef65f5c8a8519ef76c37792fed8ca0d 100644
+index 7b81480b6c90d35ac88e21be04385b23d4ac2044..bbcb1dac7050a7c3e6f81fbc3adfd9eb101fda21 100644
 --- a/dist/dom/element.d.ts
 +++ b/dist/dom/element.d.ts
 @@ -9,11 +9,13 @@ declare class TaroElement extends TaroNode {
@@ -53,7 +53,7 @@ index 06c95ed23c1b2c038f502b20ddb7470a94734da9..32ed88b20ef65f5c8a8519ef76c37792
      set id(val: string);
      get className(): string;
 diff --git a/dist/dom/element.js b/dist/dom/element.js
-index cb344f3e09ea00dbdbd3c68948c9080a88255b49..2276f2b57845484d0e5dbf172021097d14439c35 100644
+index e20d3a674cfbe2e99313b184cc27475169e94982..bd3f41ffa294234ca7f79860e431e24e519ec6a3 100644
 --- a/dist/dom/element.js
 +++ b/dist/dom/element.js
 @@ -15,7 +15,6 @@ class TaroElement extends TaroNode {
@@ -87,7 +87,7 @@ index cb344f3e09ea00dbdbd3c68948c9080a88255b49..2276f2b57845484d0e5dbf172021097d
          const attrs = propKeys.map(key => ({ name: key, value: props[key] }));
          return attrs.concat(style ? { name: STYLE, value: style } : []);
      }
-@@ -258,7 +264,7 @@ class TaroElement extends TaroNode {
+@@ -264,7 +270,7 @@ class TaroElement extends TaroNode {
          }
      }
      getAttribute(qualifiedName) {

@@ -14,7 +14,7 @@ index 78a7fd41995215951d692a2c1e0762a71995d4b6..41509d40e454e4385d2f9396e180a232
       * 逻辑解绑及按 cleanRef 清理事件索引后调用；this 为原父节点，child.parentNode 已为空。
       * 每次实际移除都会通知，options.doUpdate=false 仅抑制默认模板更新。
 diff --git a/dist/dom/node.js b/dist/dom/node.js
-index f00d5c9f9271cbf53adb5609e3cd68e799f7abad..1c0bed2551264edf31123dc8d2b03d7ebc29b0a4 100644
+index 347ee43878ea640124b2fbce897af904cd7ad8fb..56155291d5e47ad26dfbccba075295352d8f89a8 100644
 --- a/dist/dom/node.js
 +++ b/dist/dom/node.js
 @@ -158,10 +158,15 @@ class TaroNode extends TaroEventTarget {

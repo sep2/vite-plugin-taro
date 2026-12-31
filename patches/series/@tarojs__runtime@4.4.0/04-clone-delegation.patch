@@ -1,5 +1,5 @@
 diff --git a/dist/dom-external/node.js b/dist/dom-external/node.js
-index a6cdae92d257850dbeaf34debda2e57b78363acf..99b01db2d4594e27717f1c2a84e9e86fbd1c6656 100644
+index 0166ab8b038f67549e9c0c776fbf2568aeb26fa3..d4f78de06776576d4a32cd921110f1c91ba75841 100644
 --- a/dist/dom-external/node.js
 +++ b/dist/dom-external/node.js
 @@ -1,7 +1,15 @@
@@ -8,7 +8,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..99b01db2d4594e27717f1c2a84e9e86f
 +import { TaroElement } from '../dom/element.js';
 +import { TaroNode } from '../dom/node.js';
 +import { Style } from '../dom/style.js';
- import { parser } from './inner-html/parser.js';
+ import { parser, copyHtmlSpanNames } from './inner-html/parser.js';
  
 +// Capture the template defaults before hosts replace presentation delegates during startup.
 +// Clone construction needs host initialization, not incremental template payloads, even for roots.
@@ -19,7 +19,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..99b01db2d4594e27717f1c2a84e9e86f
  /**
   * An implementation of `Element.insertAdjacentHTML()`
   * to support Vue 3 with a version of or greater than `vue@3.1.2`
-@@ -30,38 +38,57 @@ function insertAdjacentHTML(position, html) {
+@@ -30,39 +38,58 @@ function insertAdjacentHTML(position, html) {
          }
      }
  }
@@ -29,6 +29,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..99b01db2d4594e27717f1c2a84e9e86f
 -    let newNode;
 -    if (this.nodeType === 1 /* NodeType.ELEMENT_NODE */) {
 -        newNode = document.createElement(this.nodeName);
+-        copyHtmlSpanNames(this, newNode);
 +    if (this.nodeType === 3 /* NodeType.TEXT_NODE */) {
 +        // Creation supplies both the logical and native initial value in one operation.
 +        return document.createTextNode(this._value);
@@ -36,6 +37,7 @@ index a6cdae92d257850dbeaf34debda2e57b78363acf..99b01db2d4594e27717f1c2a84e9e86f
 -    else if (this.nodeType === 3 /* NodeType.TEXT_NODE */) {
 -        newNode = document.createTextNode('');
 +    const newNode = document.createElement(this.nodeName);
++    copyHtmlSpanNames(this, newNode);
 +    /*
 +     * A clone owns fresh identity and handler state. Copy attributes directly rather than invoking
 +     * public setters: cloning must retain the source's ID lookup and produce no mutation records.

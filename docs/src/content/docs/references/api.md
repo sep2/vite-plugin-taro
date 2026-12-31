@@ -195,7 +195,7 @@ tableOfContents:
 
 ### Taro.pxTransform(size)
 
-将代码中的动态设计稿尺寸转换为带单位的字符串，适合行内样式。小程序默认 750px 设计宽度，`pxTransform(100)` 返回 `100rpx`；初始化为 375px、`deviceRatio: { 375: 2 }` 后返回 `200rpx`。输入会先截为整数。
+将代码中的动态设计稿尺寸转换为带单位的字符串，适合行内样式。小程序默认 750px 设计宽度，`pxTransform(100)` 返回 `100rpx`；初始化为 375px、`deviceRatio: { 375: 2 }` 后返回 `200rpx`。换算时保留输入的小数部分，例如此时 `pxTransform(12.5)` 返回 `25rpx`。
 
 **支持：** 微信、支付宝、抖音、Web（Web 需先初始化，且不会自动转换 CSS）
 
@@ -1438,7 +1438,9 @@ API 类别合法值
 
 获取实时日志管理器对象。
 
-**支持：** 微信
+Web 端将日志写入浏览器控制台，`tag` 会在日志前加上标签。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/base/debug/getRealtimeLogManager)
 
@@ -1446,7 +1448,9 @@ API 类别合法值
 
 获取日志管理器对象。
 
-**支持：** 微信
+Web 端将日志写入浏览器控制台，输出级别由控制台管理。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/base/debug/getLogManager)
 
@@ -1840,7 +1844,9 @@ RealtimeTagLogManager 使用时需要传入标签，调用该实例所输出的�
 
 为视图层预加载媒体资源文件, 目前支持：font，image
 
-**支持：** 微信
+Web 端预加载字体后，仍需在 CSS 中声明字体。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/base/performance/preloadAssets)
 
@@ -1875,7 +1881,9 @@ RealtimeTagLogManager 使用时需要传入标签，调用该实例所输出的�
 - 目前，当开启代码 [按需注入](https://developers.weixin.qq.com/miniprogram/dev/framework/ability/lazyload.html) `时，evaluateScript` 将仅包含公有部分代码，页面和组件的代码注入的时间会包含在 `firstRender` 中（因为页面和组件的代码注入过程成为了首次渲染过程的一部分）。因此开启按需注入后，脚本耗时降低，渲染时间提高属于正常现象，优化效果可以关注整体启动耗时（`appLaunch`）来评估。
 - `firstPaint` 和 `firstContentfulPaint` 指标在开启 `vconsole` 的情况下，由于绘制 `vconsoel` 的面板，会导致数据提前。
 
-**支持：** 微信
+Web 端返回浏览器 Performance API 指标，可通过 `supportedEntryTypes` 查询可用类型。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/base/performance/getPerformance)
 
@@ -3089,7 +3097,9 @@ wxpayScoreDetail 业务参数
 
 隐藏返回首页按钮。微信7.0.7版本起，当用户打开的小程序最底层页面是非首页时，默认展示“返回首页”按钮，开发者可在页面 onShow 中调用 hideHomeButton 进行隐藏。
 
-**支持：** 微信
+Web 端隐藏当前页面实例的导航栏首页按钮。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/ui/navigation-bar/hideHomeButton)
 
@@ -4023,7 +4033,9 @@ selector类似于 CSS 的选择器，但仅支持下列语法。
 
 返回当前是否存在小窗播放（小窗在 video/live-player/live-pusher 下可用）
 
-**支持：** 微信
+Web 端查询当前文档中使用标准画中画 API 的视频。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/ui/window/checkIsPictureInPictureActive)
 
@@ -6121,7 +6133,7 @@ Taro.setStorage 的同步版本
 
 根据 URL 销毁存在内存中的数据
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/revokeBufferURL)
 
@@ -6226,7 +6238,7 @@ Taro.getStorageInfo 的同步版本
 
 根据传入的 buffer 创建一个唯一的 URL 存在内存中
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/createBufferURL)
 
@@ -6258,9 +6270,9 @@ Taro.clearStorage 的同步版本
 
 将数据批量存储在本地缓存中指定的 key 中。
 会覆盖掉原来该 key 对应的内容。除非用户主动删除或因存储空间原因被系统清理，否则数据都一直可用。
-单个 key 允许存储的最大数据长度为 1MB，所有数据存储上限为 10MB。
+微信端单个 key 的上限为 1MB，总上限为 10MB。Web 端使用 `localStorage`，容量取决于浏览器配额。
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/batchSetStorageSync)
 
@@ -6281,9 +6293,9 @@ Taro.clearStorage 的同步版本
 
 将数据批量存储在本地缓存中指定的 key 中。会覆盖掉原来该 key 对应的内容。
 除非用户主动删除或因存储空间原因被系统清理，否则数据都一直可用。
-单个 key 允许存储的最大数据长度为 1MB，所有数据存储上限为 10MB。
+微信端单个 key 的上限为 1MB，总上限为 10MB。Web 端使用 `localStorage`，容量取决于浏览器配额。
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/batchSetStorage)
 
@@ -6307,7 +6319,7 @@ Taro.clearStorage 的同步版本
 
 从本地缓存中同步批量获取指定 key 的内容。
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/batchGetStorageSync)
 
@@ -6315,7 +6327,7 @@ Taro.clearStorage 的同步版本
 
 从本地缓存中异步批量获取指定 key 的内容。
 
-**支持：** 微信
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/storage/batchGetStorage)
 
@@ -6772,7 +6784,9 @@ Taro.clearStorage 的同步版本
 - createOffscreenCanvas(options) 从 2.16.1 起支持
 - createOffscreenCanvas(width, height, this) 从 2.7.0 起支持)
 
-**支持：** 微信
+Web 端默认尺寸为 300 × 150，优先使用浏览器的 `OffscreenCanvas`。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/canvas/createOffscreenCanvas)
 
@@ -8831,7 +8845,9 @@ event 的合法值
 
 预览图片和视频。
 
-**支持：** 微信
+Web 端使用浏览器原生媒体控件。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/media/image/previewMedia)
 
@@ -8941,7 +8957,9 @@ event 的合法值
 
 压缩图片接口，可选压缩质量
 
-**支持：** 微信
+Web 端支持 JPEG 和静态 PNG。使用完返回的 Blob URL 后，调用 `URL.revokeObjectURL()` 释放资源。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/media/image/compressImage)
 
@@ -9629,7 +9647,9 @@ VideoContext 通过 id 跟一个 video 组件绑定，操作对应的 video 组�
 
 创建 WebAudio 上下文。
 
-**支持：** 微信
+Web 端使用浏览器的 `AudioContext`，可能需要在用户交互时调用 `resume()`。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/media/audio/createWebAudioContext)
 
@@ -9663,7 +9683,9 @@ VideoContext 通过 id 跟一个 video 组件绑定，操作对应的 video 组�
 创建 audio 上下文 AudioContext 对象。
 **注意：1.6.0 版本开始，本接口不再维护。建议使用能力更强的 [Taro.createInnerAudioContext](./createInnerAudioContext) 接口**
 
-**支持：** 微信
+Web 端请在页面就绪后调用，播放受浏览器自动播放策略限制。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/media/audio/createAudioContext)
 
@@ -11609,7 +11631,9 @@ BackgroundAudioManager 实例，可通过 [Taro.getBackgroundAudioManager](https
 
 获取**全局唯一**的录音管理器 RecorderManager
 
-**支持：** 微信
+Web 端需要安全上下文和麦克风权限。录音格式由浏览器支持情况决定，使用完 `tempFilePath` 中的 Blob URL 后可调用 `URL.revokeObjectURL()` 释放资源。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/media/recorder/getRecorderManager)
 
@@ -13480,9 +13504,11 @@ eventName 的合法值
 
 ### Taro.saveFileToDisk(option)
 
-保存文件系统的文件到用户磁盘，仅在 PC 端支持
+保存文件到用户磁盘。微信端仅支持 PC。
 
-**支持：** 微信
+Web 端接受同源 HTTP(S) 地址或 Blob URL。成功回调表示已向浏览器发起下载请求。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/files/saveFileToDisk)
 
@@ -20024,7 +20050,9 @@ Taro.getBatteryInfo 的同步版本
 
 在input、textarea等focus拉起键盘之后，手动调用此接口收起键盘
 
-**支持：** 微信
+Web 端通过让当前聚焦的输入框或可编辑元素失焦来收起键盘。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/device/keyboard/hideKeyboard)
 
@@ -21957,7 +21985,9 @@ start status 的合法值
 
 创建一个 Worker 线程。目前限制最多只能创建一个 Worker，创建下一个 Worker 前请先调用 [Worker.terminate](https://docs.taro.zone/docs/apis/worker/#terminate)
 
-**支持：** 微信
+Web 端的 `scriptPath` 应为浏览器可访问的经典 Worker 脚本 URL。
+
+**支持：** 微信、Web
 
 [查看 Taro 文档](https://docs.taro.zone/docs/apis/worker/createWorker)
 

@@ -28,6 +28,30 @@ test('renders WX-specific component and PageMeta branches', () => {
     assert.equal(template.buildXsTemplate('../shared/utils'), '<wxs module="xs" src="../shared/utils.wxs" />')
 })
 
+test('emits one set of glass-easel identifiers and event bindings per physical node', () => {
+    const source = createWxTemplate().buildTemplate({
+        includes: new Set(['audio', 'block']),
+        exclude: new Set(),
+        thirdPartyComponents: new Map([['native-card', new Set(['id', 'data-sid', 'onTap', 'bindtap'])]]),
+        includeAll: false
+    })
+
+    for (const tag of ['audio', 'native-card']) {
+        const elements = source.match(new RegExp(`<${tag}\\b[^>]*>`, 'g'))
+        assert.ok(elements)
+        for (const element of elements) {
+            assert.deepEqual(element.match(/ (?:id|data-sid)="[^"]*"/g), [
+                ' id="{{i.uid||i.sid}}"',
+                ' data-sid="{{i.sid}}"'
+            ])
+        }
+    }
+    assert.match(source, /<block\b/)
+    assert.doesNotMatch(source, /<block\b[^>]* (?:id|data-sid)=/)
+    assert.match(source, /<native-card\b[^>]* bindtap="eh"/)
+    assert.doesNotMatch(source, /<native-card\b[^>]* bindtap=[^>]* bindtap=/)
+})
+
 for (const useXS of [true, false]) {
     test(`forwards optional ScrollView padding with WXS ${useXS ? 'enabled' : 'disabled'}`, () => {
         const template = createWxTemplate()
